@@ -1,0 +1,3285 @@
+/* ==========================================================================
+   Waypoint Maps
+   Leaflet + MapLibre satellite hybrid (Esri World Imagery with live
+   OpenFreeMap / OpenStreetMap roads, labels and POI markers) and street map,
+   Nominatim geocoding, OSRM driving routes, and the OpenStreetMap tree overlay.
+   ========================================================================== */
+
+(() => {
+  'use strict';
+
+  const CONFIG = Object.freeze({
+    defaultCenter: [8.0611, 123.7517], // Tangub City, Misamis Occidental — default camera only, never presented as user location
+    defaultZoom: 15.75, // Leaflet zoom 15.75 = map zoom 14.75, matching the reference city-scale satellite view; smaller screens start one step wider
+    defaultBasemap: 'satellite', // 'satellite' = Esri imagery + OpenStreetMap overlay, 'map' = OpenFreeMap streets
+    vectorStyleUrl: 'https://tiles.openfreemap.org/styles/liberty',
+    vectorAttribution:
+      '<a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> &copy; ' +
+      '<a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">OpenMapTiles</a> Data from ' +
+      '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
+    satelliteTileUrl: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    satelliteAttribution:
+      'Imagery &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer">Esri</a>, Vantor, Earthstar Geographics, and the GIS User Community &middot; ' +
+      '<a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> &copy; ' +
+      '<a href="https://www.openmaptiles.org/" target="_blank" rel="noopener noreferrer">OpenMapTiles</a> Data from ' +
+      '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
+    tileUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    tileAppId: 'WaypointMaps/1.0 (standalone map page)',
+    tileAttribution:
+      '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
+    overpassUrl: 'https://overpass-api.de/api/interpreter',
+    treeMinZoom: 16.5, // Leaflet zoom >= 16.5 (map zoom 15.5) shows the street-mode tree overlay
+    treeLimit: 400,
+    nominatimUrl: 'https://nominatim.openstreetmap.org/search',
+    osrmUrl: 'https://router.project-osrm.org/route/v1/driving',
+    geocodeMinIntervalMs: 1100
+  });
+
+  const COLORS = Object.freeze({
+    search: '#2563eb',
+    pin: '#e5484d',
+    origin: '#0f9d76',
+    destination: '#e5484d'
+  });
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+
+  const els = {
+    map: $('#map'),
+    mapLoading: $('#map-loading'),
+    topDock: $('.top-dock'),
+    searchWrap: $('#search-wrap'),
+    searchForm: $('#search-form'),
+    searchSubmit: $('#search-submit'),
+    searchInput: $('#search-input'),
+    searchClear: $('#search-clear'),
+    searchResults: $('#search-results'),
+    basemapSwitch: $('#basemap-switch'),
+    basemapSatellite: $('#basemap-satellite'),
+    basemapStreet: $('#basemap-street'),
+    directionsToggle: $('#directions-toggle'),
+    locateBtn: $('#locate-btn'),
+    pinBtn: $('#pin-btn'),
+    zoomIn: $('#zoom-in'),
+    zoomOut: $('#zoom-out'),
+    hint: $('#map-hint'),
+    hintIcon: $('#map-hint-icon'),
+    hintText: $('#map-hint-text'),
+    hintCancel: $('#hint-cancel'),
+    toast: $('#toast'),
+    toastIcon: $('#toast-icon'),
+    toastMessage: $('#toast-message'),
+    toastClose: $('#toast-close'),
+    panel: $('#directions-panel'),
+    directionsClose: $('#directions-close'),
+    swapBtn: $('#swap-btn'),
+    routeState: $('#route-state'),
+    originInput: $('#origin-input'),
+    originResults: $('#origin-results'),
+    destinationInput: $('#destination-input'),
+    destinationResults: $('#destination-results')
+  };
+
+  if (!window.L) {
+    els.mapLoading.textContent = 'The map library could not be loaded.';
+    return;
+  }
+
+  const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const initialZoom =
+    window.innerWidth < 1000 ? Math.max(13, CONFIG.defaultZoom - 0.5) : CONFIG.defaultZoom;
+
+  /* ------------------------------------------------------------------------
+     Map + basemap layers
+     ------------------------------------------------------------------------ */
+
+  const map = L.map(els.map, {
+    center: CONFIG.defaultCenter,
+    zoom: initialZoom,
+    zoomSnap: 0.25,
+    zoomDelta: 0.5,
+    minZoom: 3,
+    maxZoom: 19,
+    zoomControl: false,
+    attributionControl: true,
+    maxBounds: [[-85, -180], [85, 180]],
+    maxBoundsViscosity: 0.9,
+    zoomAnimation: !prefersReducedMotion,
+    fadeAnimation: !prefersReducedMotion,
+    markerZoomAnimation: !prefersReducedMotion
+  });
+
+  function createOsmTileLayer() {
+    const layer = L.tileLayer(CONFIG.tileUrl, {
+      maxZoom: 19,
+      attribution: CONFIG.tileAttribution,
+      referrerPolicy: 'strict-origin-when-cross-origin'
+    });
+
+    // Served pages use normal <img> tile requests, which include the required
+    // HTTP Referer. Pages opened from file:// (or a non-HTTP preview) cannot
+    // send Referer, so identify this app with X-Requested-With as allowed by
+    // the OpenStreetMap tile usage policy.
+    const isWebPage = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+    if (isWebPage) return layer;
+
+    layer.createTile = function createIdentifiedTile(coords, done) {
+      const tile = document.createElement('img');
+      tile.alt = '';
+      tile.setAttribute('role', 'presentation');
+
+      const controller = new AbortController();
+      let objectUrl = null;
+      tile._osmTileRequest = controller;
+
+      const finish = (error) => {
+        if (controller.signal.aborted) return;
+        if (objectUrl) {
+          URL.revokeObjectURL(objectUrl);
+          objectUrl = null;
+        }
+        done(error || null, tile);
+      };
+
+      fetch(this.getTileUrl(coords), {
+        headers: { 'X-Requested-With': CONFIG.tileAppId },
+        referrerPolicy: 'strict-origin-when-cross-origin',
+        signal: controller.signal
+      })
+        .then((response) => {
+          if (!response.ok) throw new Error(`Tile request failed (${response.status})`);
+          return response.blob();
+        })
+        .then((blob) => {
+          if (controller.signal.aborted) return;
+          objectUrl = URL.createObjectURL(blob);
+          tile.src = objectUrl;
+        })
+        .catch((error) => {
+          if (error && error.name === 'AbortError') return;
+          finish(error instanceof Error ? error : new Error('Tile request failed'));
+        });
+
+      tile.addEventListener('load', () => finish());
+      tile.addEventListener('error', () => finish(new Error('Tile image failed to load')));
+
+      return tile;
+    };
+
+    layer.on('tileunload', (event) => {
+      const tile = event.tile;
+      if (tile && tile._osmTileRequest) {
+        tile._osmTileRequest.abort();
+        tile._osmTileRequest = null;
+      }
+    });
+
+    return layer;
+  }
+
+  L.control.scale({ position: 'bottomleft', imperial: false, maxWidth: 110 }).addTo(map);
+
+  const layers = {
+    accuracy: L.layerGroup().addTo(map),
+    routeLine: L.layerGroup().addTo(map),
+    search: L.layerGroup().addTo(map),
+    pins: L.layerGroup().addTo(map),
+    endpoints: L.layerGroup().addTo(map),
+    buses: L.layerGroup().addTo(map)
+  };
+
+  const BASEMAP_MODES = ['satellite', 'map'];
+  const ESRI_SOURCE_ID = 'wm-esri-imagery';
+
+  const basemap = {
+    mode: BASEMAP_MODES.includes(CONFIG.defaultBasemap) ? CONFIG.defaultBasemap : 'satellite',
+    styleData: null,
+    satelliteStyle: null,
+    attributionText: '',
+    switching: false,
+    token: 0,
+    imageryErrors: 0,
+    imageryHandled: false
+  };
+
+  let tileLoaded = false;
+  let tileErrorCount = 0;
+  let tileErrorNotified = false;
+  let baseMapReady = false;
+  let baseMapFallback = false;
+  let vectorStyleLoaded = false;
+  let glLayer = null;
+  let maplibreMap = null;
+  let rasterLayer = null;
+
+  const TREE_SOURCE_ID = 'wm-trees';
+  const TREE_LAYER_ID = 'wm-trees-layer';
+  const TREE_ICON_ID = 'wm-tree';
+  const EMPTY_TREE_DATA = { type: 'FeatureCollection', features: [] };
+  const treeState = {
+    source: null,
+    layerReady: false,
+    cache: new Map(),
+    controller: null,
+    requestId: 0,
+    timer: null,
+    activeKey: '',
+    coverage: null,
+    lastFetchAt: 0,
+    backoffUntil: 0,
+    failures: 0
+  };
+
+  /* ------------------------------------------------------------------------
+     Satellite hybrid style: Esri World Imagery with a live OpenStreetMap
+     overlay (roads, place and street labels, and colored POI markers)
+     ------------------------------------------------------------------------ */
+
+  const POI_TEXT_FIELD = [
+    'case',
+    ['has', 'name:nonlatin'],
+    ['concat', ['get', 'name:latin'], '\n', ['get', 'name:nonlatin']],
+    ['coalesce', ['get', 'name_en'], ['get', 'name']]
+  ];
+
+  // Google Maps–style POI categories and colors.
+  const POI_ICON_GROUPS = [
+    ['wm-poi-shop', ['shop', 'clothes', 'shoes', 'jewelry', 'electronics', 'mobile_phone', 'florist', 'furniture', 'books', 'newsagent', 'greengrocer', 'butcher', 'beverages', 'alcohol_shop', 'toys', 'gift', 'beauty', 'hairdresser', 'bicycle', 'hardware', 'stationery', 'variety_store', 'chemist', 'cosmetics', 'optician', 'computer', 'houseware', 'doityourself', 'garden_centre']],
+    ['wm-poi-grocery', ['grocery', 'supermarket', 'convenience', 'marketplace', 'department_store', 'mall', 'general']],
+    ['wm-poi-cafe', ['cafe', 'bakery', 'ice_cream', 'juice_bar', 'coffee']],
+    ['wm-poi-food', ['restaurant', 'fast_food', 'bar', 'pub', 'beer', 'bistro', 'food_court']],
+    ['wm-poi-health', ['hospital', 'clinic', 'doctors', 'dentist', 'pharmacy']],
+    ['wm-poi-education', ['school', 'college', 'university', 'kindergarten', 'library']],
+    ['wm-poi-park', ['park', 'garden', 'playground', 'attraction', 'viewpoint', 'beach', 'campsite', 'picnic_site', 'nature_reserve', 'theme_park', 'zoo', 'dog_park']],
+    ['wm-poi-lodging', ['hotel', 'motel', 'hostel', 'guest_house', 'lodging', 'apartment', 'chalet']],
+    ['wm-poi-transit', ['bus', 'rail', 'ferry_terminal', 'aerialway', 'taxi', 'charging_station']],
+    ['wm-poi-fuel', ['fuel']],
+    ['wm-poi-worship', ['place_of_worship', 'religion']],
+    ['wm-poi-civic', ['town_hall', 'police', 'fire_station', 'post_office', 'courthouse', 'bank', 'office', 'government', 'community_centre', 'embassy', 'prison', 'museum', 'theatre', 'cinema', 'arts_centre', 'conference_centre', 'exhibition_centre', 'townhall']]
+  ];
+
+  const POI_ICON_SPECS = [
+    { id: 'wm-poi-shop', color: '#2b7cf7', glyph: 'shop' },
+    { id: 'wm-poi-grocery', color: '#2b7cf7', glyph: 'store' },
+    { id: 'wm-poi-cafe', color: '#ff8a2b', glyph: 'cafe' },
+    { id: 'wm-poi-food', color: '#ff8a2b', glyph: 'food' },
+    { id: 'wm-poi-health', color: '#e5484d', glyph: 'health' },
+    { id: 'wm-poi-education', color: '#5f7d99', glyph: 'education' },
+    { id: 'wm-poi-park', color: '#22a35a', glyph: 'park' },
+    { id: 'wm-poi-lodging', color: '#e2467a', glyph: 'lodging' },
+    { id: 'wm-poi-transit', color: '#2b7cf7', glyph: 'transit' },
+    { id: 'wm-poi-fuel', color: '#0d9488', glyph: 'fuel' },
+    { id: 'wm-poi-worship', color: '#7c5cbf', glyph: 'worship' },
+    { id: 'wm-poi-civic', color: '#64748b', glyph: 'civic' },
+    { id: 'wm-poi-default', color: '#64748b', glyph: 'default' }
+  ];
+
+  // Classes that would otherwise appear at the default city view.
+  const POI_CORE_CLASSES = [
+    'college', 'university', 'hospital', 'clinic', 'town_hall', 'park', 'bus', 'rail',
+    'ferry_terminal', 'fuel', 'grocery', 'cafe', 'lodging', 'hotel', 'hostel', 'restaurant',
+    'attraction', 'beach', 'museum', 'library', 'cinema', 'theatre', 'place_of_worship',
+    'pharmacy', 'shop'
+  ];
+  const POI_SPORT_NOISE = [
+    'basketball', 'pitch', 'playground', 'parking', 'toilets', 'gate', 'swimming_pool',
+    'athletics', 'multi', 'art_gallery', 'picnic_table', 'bench', 'waste_basket',
+    'drinking_water', 'bbq', 'fire_hydrant', 'bicycle_parking', 'motorcycle_parking',
+    'vending_machine', 'atm', 'shelter'
+  ];
+  const POI_FACILITY_NOISE = [
+    'parking', 'toilets', 'gate', 'bench', 'waste_basket', 'drinking_water', 'bbq',
+    'fire_hydrant', 'bicycle_parking', 'motorcycle_parking', 'vending_machine', 'atm',
+    'picnic_table', 'shelter'
+  ];
+
+  const POI_GLYPHS = {
+    shop(ctx) {
+      // Filled shopping bag, like the reference "Toy's Store" marker.
+      roundedRectPath(ctx, -5.8, -1.8, 11.6, 9.2, 1.9);
+      ctx.fill();
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.arc(0, -1.8, 3.3, Math.PI, 0);
+      ctx.stroke();
+    },
+    store(ctx) {
+      // Storefront with an awning.
+      ctx.lineWidth = 1.5;
+      roundedRectPath(ctx, -5.8, -0.6, 11.6, 7.2, 1.2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-6.8, -5.2);
+      ctx.lineTo(6.8, -5.2);
+      ctx.lineTo(5.2, -1.4);
+      ctx.lineTo(-5.2, -1.4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillRect(-1.0, 1.2, 2.0, 5.4);
+    },
+    cafe(ctx) {
+      // Coffee cup with handle and saucer.
+      roundedRectPath(ctx, -5.0, -2.8, 9.2, 6.0, 1.6);
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(4.0, 0.1, 2.5, -Math.PI / 2, Math.PI / 2);
+      ctx.stroke();
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-6.2, 4.9);
+      ctx.lineTo(4.6, 4.9);
+      ctx.stroke();
+      ctx.lineWidth = 1.2;
+      [-2.6, 0.4].forEach((x) => {
+        ctx.beginPath();
+        ctx.moveTo(x, -5.2);
+        ctx.quadraticCurveTo(x + 1.5, -6.3, x, -7.4);
+        ctx.stroke();
+      });
+    },
+    food(ctx) {
+      ctx.lineWidth = 1.4;
+      [-4.4, -3.0, -1.6].forEach((x) => {
+        ctx.beginPath();
+        ctx.moveTo(x, -6.4);
+        ctx.lineTo(x, -2.0);
+        ctx.stroke();
+      });
+      ctx.beginPath();
+      ctx.moveTo(-4.4, -2.0);
+      ctx.quadraticCurveTo(-4.4, -0.5, -3.0, -0.5);
+      ctx.quadraticCurveTo(-1.6, -0.5, -1.6, -2.0);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-3.0, -0.5);
+      ctx.lineTo(-3.0, 6.4);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(2.0, -6.4);
+      ctx.quadraticCurveTo(5.2, -5.0, 4.8, 0.2);
+      ctx.lineTo(2.0, 0.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(3.3, 0.2);
+      ctx.lineTo(3.3, 6.4);
+      ctx.stroke();
+    },
+    health(ctx) {
+      roundedRectPath(ctx, -5.6, -6.2, 3.0, 12.4, 0.9);
+      ctx.fill();
+      roundedRectPath(ctx, 2.6, -6.2, 3.0, 12.4, 0.9);
+      ctx.fill();
+      roundedRectPath(ctx, -2.5, -1.5, 5.0, 3.0, 0.6);
+      ctx.fill();
+    },
+    education(ctx) {
+      ctx.beginPath();
+      ctx.moveTo(0, -6.8);
+      ctx.lineTo(7.6, -3.2);
+      ctx.lineTo(0, 0.4);
+      ctx.lineTo(-7.6, -3.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-4.3, 0.0);
+      ctx.lineTo(-4.3, 3.2);
+      ctx.quadraticCurveTo(0, 6.2, 4.3, 3.2);
+      ctx.lineTo(4.3, 0.0);
+      ctx.lineTo(0, 1.9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(6.0, -1.8);
+      ctx.lineTo(6.0, 3.6);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(6.0, 4.2, 1.0, 0, Math.PI * 2);
+      ctx.fill();
+    },
+    park(ctx) {
+      ctx.fillRect(-1.0, 2.2, 2.0, 4.2);
+      [[0, -2.8, 4.4], [-3.2, -0.6, 2.9], [3.2, -0.6, 2.9], [-1.9, 1.4, 2.5], [1.9, 1.4, 2.5]].forEach(([x, y, r]) => {
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    },
+    lodging(ctx) {
+      roundedRectPath(ctx, -6.4, -5.6, 1.9, 11.2, 0.8);
+      ctx.fill();
+      roundedRectPath(ctx, -6.4, 0.2, 12.8, 4.0, 1.2);
+      ctx.fill();
+      roundedRectPath(ctx, -4.2, -2.6, 4.2, 2.4, 1.0);
+      ctx.fill();
+      roundedRectPath(ctx, 4.9, 4.0, 1.9, 2.4, 0.7);
+      ctx.fill();
+      roundedRectPath(ctx, -6.4, 4.0, 1.9, 2.4, 0.7);
+      ctx.fill();
+    },
+    transit(ctx) {
+      ctx.lineWidth = 1.6;
+      roundedRectPath(ctx, -5.8, -6.2, 11.6, 9.4, 2.2);
+      ctx.stroke();
+      roundedRectPath(ctx, -4.2, -4.8, 8.4, 3.5, 0.9);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(-3.2, 5.0, 1.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(3.2, 5.0, 1.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(-3.9, 1.4, 0.85, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(3.9, 1.4, 0.85, 0, Math.PI * 2);
+      ctx.fill();
+    },
+    fuel(ctx) {
+      ctx.lineWidth = 1.5;
+      roundedRectPath(ctx, -5.4, -6.0, 7.6, 12.0, 1.6);
+      ctx.stroke();
+      roundedRectPath(ctx, -3.8, -4.2, 4.4, 3.4, 0.7);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(2.2, -3.0);
+      ctx.quadraticCurveTo(5.9, -3.0, 5.9, 0.4);
+      ctx.lineTo(5.9, 3.6);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(4.9, 4.2, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    },
+    worship(ctx) {
+      roundedRectPath(ctx, -1.1, -6.2, 2.2, 12.4, 0.5);
+      ctx.fill();
+      roundedRectPath(ctx, -4.2, -3.0, 8.4, 2.2, 0.5);
+      ctx.fill();
+    },
+    civic(ctx) {
+      ctx.beginPath();
+      ctx.moveTo(-6.4, -2.4);
+      ctx.lineTo(0, -6.2);
+      ctx.lineTo(6.4, -2.4);
+      ctx.closePath();
+      ctx.fill();
+      [-4.7, -1.1, 2.5].forEach((x) => {
+        roundedRectPath(ctx, x, -1.3, 2.2, 5.2, 0.5);
+        ctx.fill();
+      });
+      roundedRectPath(ctx, -6.4, 4.3, 12.8, 1.7, 0.5);
+      ctx.fill();
+    },
+    default(ctx) {
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  };
+
+  function roundedRectPath(ctx, x, y, width, height, radius) {
+    const r = Math.min(radius, width / 2, height / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + width - r, y);
+    ctx.arcTo(x + width, y, x + width, y + r, r);
+    ctx.lineTo(x + width, y + height - r);
+    ctx.arcTo(x + width, y + height, x + width - r, y + height, r);
+    ctx.lineTo(x + r, y + height);
+    ctx.arcTo(x, y + height, x, y + height - r, r);
+    ctx.lineTo(x, y + r);
+    ctx.arcTo(x, y, x + r, y, r);
+    ctx.closePath();
+  }
+
+  function createPoiIconData(spec) {
+    const scale = 2;
+    const size = 28;
+    const canvas = document.createElement('canvas');
+    canvas.width = size * scale;
+    canvas.height = size * scale;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.scale(scale, scale);
+
+    const center = size / 2;
+    const outerRadius = 13.3;
+    const discRadius = 11.6;
+
+    // White outline ring with a soft drop shadow.
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(center, center, outerRadius, 0, Math.PI * 2);
+    ctx.shadowColor = 'rgba(2, 6, 23, 0.48)';
+    ctx.shadowBlur = 3;
+    ctx.shadowOffsetY = 1.3;
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.restore();
+
+    // Category color disc.
+    ctx.beginPath();
+    ctx.arc(center, center, discRadius, 0, Math.PI * 2);
+    ctx.fillStyle = spec.color;
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(center, center);
+    ctx.scale(1.1, 1.1);
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const glyph = POI_GLYPHS[spec.glyph] || POI_GLYPHS.default;
+    glyph(ctx);
+    ctx.restore();
+
+    return { imageData: ctx.getImageData(0, 0, canvas.width, canvas.height), pixelRatio: scale };
+  }
+
+  function installSatelliteIcons() {
+    if (!maplibreMap) return;
+    POI_ICON_SPECS.forEach((spec) => {
+      if (maplibreMap.hasImage(spec.id)) return;
+      const data = createPoiIconData(spec);
+      if (!data) return;
+      try {
+        maplibreMap.addImage(spec.id, data.imageData, { pixelRatio: data.pixelRatio });
+      } catch (error) {
+        // A style swap can race with image registration; the next style.load retries.
+      }
+    });
+  }
+
+  function buildPoiIconMatch() {
+    const expression = ['match', ['get', 'class']];
+    POI_ICON_GROUPS.forEach(([iconId, classes]) => {
+      expression.push(classes, iconId);
+    });
+    expression.push('wm-poi-default');
+    return expression;
+  }
+
+  function buildPoiLayers() {
+    const pointFilter = ['match', ['geometry-type'], ['MultiPoint', 'Point'], true, false];
+    const notClass = (classes) => ['!', ['match', ['get', 'class'], classes, true, false]];
+    // Missing ranks are treated as unranked. Without the coalesce, comparing
+    // null against a number makes MapLibre warn (and reject the feature).
+    const rankAtMost = (max) => ['<=', ['coalesce', ['get', 'rank'], 99], max];
+
+    const makeLayer = (id, minzoom, filter) => ({
+      id,
+      type: 'symbol',
+      source: 'openmaptiles',
+      'source-layer': 'poi',
+      minzoom,
+      filter: ['all', pointFilter, filter],
+      layout: {
+        'icon-image': buildPoiIconMatch(),
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.78, 14.75, 1.0, 17.5, 1.12],
+        'icon-padding': 2,
+        'text-field': POI_TEXT_FIELD,
+        'text-font': ['Noto Sans Bold'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 12, 11.5, 14.75, 13, 17.5, 14],
+        'text-variable-anchor': ['left', 'right'],
+        'text-radial-offset': 1.35,
+        'text-justify': 'auto',
+        'text-max-width': 9,
+        'text-padding': 2,
+        'symbol-sort-key': ['coalesce', ['get', 'rank'], 99]
+      },
+      paint: {
+        'text-color': '#ffffff',
+        'text-halo-color': 'rgba(10, 15, 25, 0.92)',
+        'text-halo-width': 1.6,
+        'text-halo-blur': 0.2
+      }
+    });
+
+    return [
+      // Default city-scale view: a curated set of key places (matches the reference density).
+      makeLayer('wm-poi-top', 12.5, ['all', rankAtMost(4), ['match', ['get', 'class'], POI_CORE_CLASSES, true, false]]),
+      // Closer zoom: next tier of POIs, schools and offices.
+      makeLayer('wm-poi-mid', 15.2, ['all', rankAtMost(9), notClass(POI_SPORT_NOISE)]),
+      // Detail view: remaining ranked services.
+      makeLayer('wm-poi-detail', 15.9, ['all', rankAtMost(19), notClass(POI_FACILITY_NOISE)]),
+      // Everything else when zoomed in close.
+      makeLayer('wm-poi-all', 16.6, notClass(POI_FACILITY_NOISE))
+    ];
+  }
+
+  function cloneStyle(style) {
+    return JSON.parse(JSON.stringify(style));
+  }
+
+  function buildSatelliteStyle(baseStyle) {
+    const style = cloneStyle(baseStyle);
+    const baseLayers = Array.isArray(style.layers) ? style.layers : [];
+    const layers = [];
+
+    if (style.sources) {
+      delete style.sources.ne2_shaded;
+      style.sources[ESRI_SOURCE_ID] = {
+        type: 'raster',
+        tiles: [CONFIG.satelliteTileUrl],
+        tileSize: 256,
+        minzoom: 0,
+        maxzoom: 19,
+        attribution: CONFIG.satelliteAttribution
+      };
+    }
+
+    layers.push({
+      id: 'wm-satellite-background',
+      type: 'background',
+      paint: { 'background-color': '#0c1b24' }
+    });
+    layers.push({
+      id: ESRI_SOURCE_ID,
+      type: 'raster',
+      source: ESRI_SOURCE_ID,
+      paint: {
+        'raster-opacity': 1,
+        'raster-fade-duration': 160,
+        'raster-saturation': 0.26,
+        'raster-contrast': 0.1,
+        'raster-brightness-min': 0.025,
+        'raster-brightness-max': 0.985
+      }
+    });
+
+    // Google Maps–style hybrid road widths (MapLibre zoom; Leaflet zoom = map zoom + 1).
+    const ramp = (stops, base = 1.2) => ['interpolate', ['exponential', base], ['zoom'], ...stops.flat()];
+    const widened = (stops, extra) => stops.map(([z, w]) => [z, Math.max(0, Math.round((w + extra) * 100) / 100)]);
+
+    const majorStops = [[11, 0], [12, 0.5], [13, 1.2], [14, 2.2], [14.75, 3.4], [15.5, 4.0], [16, 4.8], [17, 6.4], [18, 8.6], [20, 16]];
+    const secondaryStops = [[11, 0], [12, 0.35], [13, 0.9], [14, 1.7], [14.75, 2.8], [15.5, 3.3], [16, 4.0], [17, 5.4], [18, 7.4], [20, 13]];
+    const minorStops = [[12, 0], [12.5, 0.4], [13, 0.8], [13.5, 1.3], [14, 1.9], [14.75, 2.7], [15.5, 3.2], [16, 3.8], [17, 5.2], [18, 6.8], [20, 12]];
+    const serviceStops = [[13.5, 0], [14, 0.4], [14.75, 1.3], [15.5, 1.8], [16, 2.2], [18, 4.6], [20, 9]];
+    const linkStops = [[12.5, 0.5], [13.5, 1.1], [14.75, 2.3], [15.5, 2.7], [16, 3.3], [17, 4.8], [18, 6.6], [20, 12]];
+    const pathStops = [[14, 0], [15, 0.8], [16, 1.4], [18, 3.0], [20, 6]];
+
+    const ROAD_STYLES = {
+      major: { stops: majorStops, caseExtra: 2.0, fill: '#f7d97d', opacity: 1, casing: 'rgba(35, 28, 10, 0.55)' },
+      secondary: { stops: secondaryStops, caseExtra: 1.8, fill: '#e9edf0', opacity: 0.8, casing: 'rgba(8, 15, 26, 0.38)' },
+      minor: { stops: minorStops, caseExtra: 1.7, fill: '#eef1f3', opacity: 0.58, casing: 'rgba(8, 15, 26, 0.34)' },
+      service: { stops: serviceStops, caseExtra: 1.6, fill: '#e8edf0', opacity: 0.46, casing: 'rgba(8, 15, 26, 0.28)' },
+      link: { stops: linkStops, caseExtra: 1.8, fill: '#f2e4b4', opacity: 0.95, casing: 'rgba(35, 28, 10, 0.5)' },
+      path: { stops: pathStops, caseExtra: 0, fill: '#ffffff', opacity: 0.5, casing: null }
+    };
+
+    function roadKind(id) {
+      if (/path_pedestrian/.test(id)) return 'path';
+      if (/rail/.test(id)) return 'rail';
+      if (/aeroway_/.test(id)) return 'aeroway';
+      if (/casing$/.test(id)) {
+        if (/trunk_primary|motorway(?!_link)/.test(id)) return 'casing-major';
+        if (/secondary_tertiary/.test(id)) return 'casing-secondary';
+        if (/service_track/.test(id)) return 'casing-service';
+        if (/link/.test(id)) return 'casing-link';
+        if (/minor|street/.test(id)) return 'casing-minor';
+        return 'other';
+      }
+      if (/^(road|bridge)_(motorway|trunk_primary)$/.test(id)) return 'major';
+      if (/^(road|bridge)_(secondary_tertiary)$/.test(id)) return 'secondary';
+      if (/^(road|bridge)_(minor|street)$/.test(id)) return 'minor';
+      if (/^(road|bridge)_(service_track)$/.test(id)) return 'service';
+      if (/^(road|bridge)_(link|motorway_link)$/.test(id)) return 'link';
+      return 'other';
+    }
+
+    // Symbols are placement-prioritised in reverse style order (later layers win collisions):
+    // street names < small place labels < POIs < town/city labels, like Google Maps.
+    const deferredSymbols = { street: [], minorPlace: [], water: [], majorPlace: [], other: [] };
+
+    baseLayers.forEach((base) => {
+      const id = base.id || '';
+
+      if (base.type === 'background' || base.type === 'raster' || base.type === 'fill' || base.type === 'fill-extrusion') {
+        return;
+      }
+
+      if (base.type === 'line') {
+        if (/^(park_outline|waterway_|tunnel_|boundary_)/.test(id)) return;
+        const kind = roadKind(id);
+        if (kind === 'path') return; // footpaths are noise over satellite imagery at city scale
+        if (kind === 'rail') return;
+
+        const layer = cloneStyle(base);
+        const paint = (layer.paint = Object.assign({}, layer.paint));
+
+        if (kind === 'aeroway') {
+          paint['line-color'] = 'rgba(255, 255, 255, 0.55)';
+          paint['line-opacity'] = 0.6;
+          layers.push(layer);
+          return;
+        }
+
+        if (kind === 'other') {
+          // Keep non-road linear details subtle (e.g. piers/barriers).
+          if (typeof paint['line-color'] === 'string') paint['line-color'] = 'rgba(255, 255, 255, 0.55)';
+          paint['line-opacity'] = Math.min(0.6, typeof paint['line-opacity'] === 'number' ? paint['line-opacity'] : 0.6);
+          layers.push(layer);
+          return;
+        }
+
+        if (kind.startsWith('casing-')) {
+          const roadType = kind.slice('casing-'.length);
+          const spec = ROAD_STYLES[roadType];
+          if (!spec) return;
+          paint['line-color'] = spec.casing;
+          paint['line-width'] = ramp(widened(spec.stops, spec.caseExtra));
+          paint['line-opacity'] = ['interpolate', ['linear'], ['zoom'], 11, 0, 12, 1];
+          layers.push(layer);
+          return;
+        }
+
+        const spec = ROAD_STYLES[kind];
+        paint['line-color'] = spec.fill;
+        paint['line-opacity'] = spec.opacity;
+        paint['line-width'] = ramp(spec.stops);
+        delete paint['line-dasharray'];
+        layers.push(layer);
+        return;
+      }
+
+      if (base.type === 'symbol') {
+        // OpenMapTiles POI layers are replaced by the custom Google-style layers appended below.
+        if (/^poi_(r\d+|transit)$/.test(id)) return;
+        if (/^road_one_way_arrow/.test(id) || id === 'waterway_line_label') return;
+
+        const layer = cloneStyle(base);
+        const layout = (layer.layout = Object.assign({}, layer.layout));
+        const paint = (layer.paint = Object.assign({}, layer.paint || {}));
+
+        if (/^highway-name-/.test(id)) {
+          const isMajor = id === 'highway-name-major';
+          layout['text-font'] = ['Noto Sans Bold'];
+          layout['text-size'] = isMajor
+            ? ['interpolate', ['linear'], ['zoom'], 12, 11.5, 14.75, 13.5, 17.5, 15]
+            : ['interpolate', ['linear'], ['zoom'], 13, 11, 14.75, 12.5, 17.5, 13.5];
+          layout['text-letter-spacing'] = 0.01;
+          paint['text-color'] = '#ffffff';
+          paint['text-halo-color'] = 'rgba(8, 14, 24, 0.9)';
+          paint['text-halo-width'] = 1.5;
+          paint['text-halo-blur'] = 0.2;
+          if (id === 'highway-name-minor') layer.minzoom = 12.9;
+          deferredSymbols.street.push(layer);
+          return;
+        }
+        if (/^highway-shield/.test(id) || id === 'road_shield_us') {
+          deferredSymbols.street.push(layer);
+          return;
+        }
+        if (id === 'airport') {
+          paint['text-color'] = '#ffffff';
+          paint['text-halo-color'] = 'rgba(8, 14, 24, 0.88)';
+          paint['text-halo-width'] = 1.4;
+          deferredSymbols.street.push(layer);
+          return;
+        }
+        if (/^water_name/.test(id)) {
+          paint['text-color'] = '#e2ecf6';
+          paint['text-halo-color'] = 'rgba(6, 18, 32, 0.82)';
+          paint['text-halo-width'] = 1.3;
+          paint['text-halo-blur'] = 0.25;
+          deferredSymbols.water.push(layer);
+          return;
+        }
+        if (/^label_/.test(id)) {
+          paint['text-color'] = '#ffffff';
+          paint['text-halo-color'] = 'rgba(8, 14, 24, 0.88)';
+          paint['text-halo-width'] = 1.6;
+          paint['text-halo-blur'] = 0.25;
+          if (id === 'label_other' || id === 'label_village') {
+            layout['text-font'] = ['Noto Sans Bold'];
+            layout['text-transform'] = 'uppercase';
+            layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 10, 9.5, 12.5, 10.5, 14.75, 12, 17.5, 13];
+            layout['text-letter-spacing'] = 0.12;
+            paint['text-halo-width'] = 1.3;
+            deferredSymbols.minorPlace.push(layer);
+            return;
+          }
+          if (id === 'label_town') {
+            layout['text-font'] = ['Noto Sans Bold'];
+            layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 8, 11.5, 11, 13.5, 14.75, 18, 17.5, 21];
+            layout['text-letter-spacing'] = 0.02;
+            paint['text-halo-width'] = 1.7;
+            deferredSymbols.majorPlace.push(layer);
+            return;
+          }
+          if (/^label_city/.test(id)) {
+            layout['text-font'] = ['Noto Sans Bold'];
+            layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 5, 12, 8, 14.5, 11, 18.5, 14, 22, 17, 27];
+            deferredSymbols.majorPlace.push(layer);
+            return;
+          }
+          if (/^label_country/.test(id)) {
+            paint['text-halo-width'] = 1.6;
+          }
+          deferredSymbols.majorPlace.push(layer);
+          return;
+        }
+        deferredSymbols.other.push(layer);
+        return;
+      }
+
+      layers.push(cloneStyle(base));
+    });
+
+    layers.push(
+      ...deferredSymbols.street,
+      ...deferredSymbols.minorPlace,
+      ...deferredSymbols.water,
+      ...buildPoiLayers(),
+      ...deferredSymbols.majorPlace,
+      ...deferredSymbols.other
+    );
+
+    style.layers = layers;
+    return style;
+  }
+
+  function sanitizeStyleFilters(style) {
+    // OpenFreeMap filters compare optional numeric properties (e.g. ref_length,
+    // rank) directly against numbers. When a feature lacks the property,
+    // MapLibre logs a warning for every comparison, so substitute a neutral
+    // value (0 for rank, large for lengths such as ref_length).
+    const isNumericCompare = (node) =>
+      Array.isArray(node) &&
+      node.length === 3 &&
+      (node[0] === '<' || node[0] === '<=' || node[0] === '>' || node[0] === '>=');
+    const walk = (node) => {
+      if (!Array.isArray(node)) return node;
+      if (isNumericCompare(node)) {
+        return [
+          node[0],
+          ...node.slice(1).map((arg) =>
+            Array.isArray(arg) && arg[0] === 'get'
+              ? ['coalesce', arg, arg[1] === 'rank' ? 0 : 999]
+              : walk(arg)
+          )
+        ];
+      }
+      return node.map(walk);
+    };
+    (style.layers || []).forEach((layer) => {
+      if (layer && layer.filter) layer.filter = walk(layer.filter);
+    });
+    return style;
+  }
+
+  function fetchBaseStyle() {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 9000);
+    return fetch(CONFIG.vectorStyleUrl, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+      referrerPolicy: 'strict-origin-when-cross-origin'
+    })
+      .then((response) => {
+        if (!response.ok) throw new Error(`Style request failed (${response.status})`);
+        return response.json();
+      })
+      .then((style) => {
+        if (!style || !Array.isArray(style.layers) || !style.sources) {
+          throw new Error('Style response is invalid');
+        }
+        return sanitizeStyleFilters(style);
+      })
+      .finally(() => window.clearTimeout(timer));
+  }
+
+  function attributionFor(mode) {
+    return mode === 'satellite' ? CONFIG.satelliteAttribution : CONFIG.vectorAttribution;
+  }
+
+  function updateBasemapUI() {
+    const satellite = basemap.mode === 'satellite';
+    if (els.basemapSatellite) {
+      els.basemapSatellite.classList.toggle('is-active', satellite);
+      els.basemapSatellite.setAttribute('aria-pressed', String(satellite));
+    }
+    if (els.basemapStreet) {
+      els.basemapStreet.classList.toggle('is-active', !satellite);
+      els.basemapStreet.setAttribute('aria-pressed', String(!satellite));
+    }
+    if (els.basemapSwitch) {
+      els.basemapSwitch.classList.toggle('is-busy', basemap.switching);
+      els.basemapSwitch.setAttribute('aria-busy', String(basemap.switching));
+    }
+    document.body.dataset.basemap = basemap.mode;
+  }
+
+  function setAttributionText(text) {
+    const next = text || '';
+    if (next === basemap.attributionText) return;
+    const control = map.attributionControl;
+    if (control && basemap.attributionText) control.removeAttribution(basemap.attributionText);
+    if (control && next) control.addAttribution(next);
+    basemap.attributionText = next;
+    if (control && typeof control._update === 'function') control._update();
+  }
+
+  function handleStyleLoad() {
+    if (!maplibreMap) return;
+    vectorStyleLoaded = true;
+    // The style is ready and the first tiles are being drawn; don't keep the
+    // loader up (or fall back) just because a slow third-party tile request is
+    // still finishing.
+    markBaseMapReady();
+    if (basemap.mode === 'satellite') {
+      teardownTreeOverlay();
+      installSatelliteIcons();
+    } else {
+      setupTreeOverlay();
+    }
+  }
+
+  function handleGlError(event) {
+    if (baseMapFallback) return;
+    if (!vectorStyleLoaded) {
+      if (!baseMapReady) activateRasterFallback();
+      return;
+    }
+    if (!event || basemap.mode !== 'satellite' || basemap.imageryHandled) return;
+    const sourceId = event.sourceId || '';
+    const message = String((event.error && event.error.message) || '');
+    const isImageryError =
+      sourceId === ESRI_SOURCE_ID || /arcgisonline|World_Imagery|wm-esri-imagery/i.test(message);
+    if (!isImageryError) return;
+    basemap.imageryErrors += 1;
+    if (basemap.imageryErrors < 4) return;
+    basemap.imageryHandled = true;
+    setBasemapMode('map');
+    showToast('Satellite imagery could not be loaded, so the street map is shown instead.', 'error');
+  }
+
+  function startBasemapSwitch(mode) {
+    const token = ++basemap.token;
+    basemap.switching = true;
+    basemap.imageryErrors = 0;
+    basemap.imageryHandled = false;
+    vectorStyleLoaded = true;
+    updateBasemapUI();
+
+    if (mode === 'map') resetTreeState();
+    else teardownTreeOverlay();
+
+    const nextStyle = mode === 'satellite' ? basemap.satelliteStyle : basemap.styleData;
+    if (!nextStyle) {
+      finishBasemapSwitch(token);
+      return;
+    }
+
+    maplibreMap.setStyle(cloneStyle(nextStyle));
+    setAttributionText(attributionFor(mode));
+    map.attributionControl._update && map.attributionControl._update();
+
+    const finish = () => finishBasemapSwitch(token);
+    maplibreMap.once('idle', finish);
+    window.setTimeout(finish, 5000);
+  }
+
+  function finishBasemapSwitch(token) {
+    if (token !== basemap.token || !basemap.switching) return;
+    basemap.switching = false;
+    updateBasemapUI();
+    if (basemap.mode === 'satellite') installSatelliteIcons();
+    else {
+      setupTreeOverlay();
+      scheduleTreeUpdate(120);
+    }
+  }
+
+  function setBasemapMode(mode) {
+    if (!BASEMAP_MODES.includes(mode) || basemap.switching) return;
+    if (mode === basemap.mode) return;
+    basemap.mode = mode;
+    updateBasemapUI();
+    if (baseMapFallback || !maplibreMap || !basemap.styleData) return;
+    startBasemapSwitch(mode);
+  }
+
+  function hideMapLoading() {
+    els.mapLoading.classList.add('is-hidden');
+  }
+
+  function markBaseMapReady() {
+    if (baseMapReady) return;
+    baseMapReady = true;
+    tileLoaded = true;
+    hideMapLoading();
+  }
+
+  function canUseVectorMap() {
+    if (!window.maplibregl || typeof L.maplibreGL !== 'function') return false;
+    try {
+      const canvas = document.createElement('canvas');
+      const gl = canvas.getContext('webgl2');
+      if (!gl) return false;
+      const loseContext = gl.getExtension('WEBGL_lose_context');
+      if (loseContext) loseContext.loseContext();
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function activateRasterFallback() {
+    if (baseMapFallback || baseMapReady) return;
+    baseMapFallback = true;
+    basemap.switching = false;
+    teardownTreeOverlay();
+    document.body.classList.add('is-raster-fallback');
+    updateBasemapUI();
+
+    if (glLayer) {
+      try {
+        map.removeLayer(glLayer);
+      } catch (error) {
+        // Ignore cleanup errors and continue with the raster fallback.
+      }
+      glLayer = null;
+      maplibreMap = null;
+    }
+
+    setAttributionText('');
+    rasterLayer = createOsmTileLayer();
+    rasterLayer.once('tileload', markBaseMapReady);
+    rasterLayer.on('tileerror', () => {
+      tileErrorCount += 1;
+      if (!tileLoaded && tileErrorCount >= 4 && !tileErrorNotified) {
+        tileErrorNotified = true;
+        hideMapLoading();
+        showToast('Map tiles could not be loaded. Check your internet connection, then reload the page.', 'error');
+      }
+    });
+    rasterLayer.addTo(map);
+  }
+
+  async function startBaseMap() {
+    updateBasemapUI();
+    if (!canUseVectorMap()) {
+      activateRasterFallback();
+      return;
+    }
+
+    const startToken = ++basemap.token;
+    let styleData;
+    try {
+      styleData = await fetchBaseStyle();
+    } catch (error) {
+      if (startToken === basemap.token) activateRasterFallback();
+      return;
+    }
+    if (startToken !== basemap.token || baseMapFallback) return;
+
+    basemap.styleData = styleData;
+    basemap.satelliteStyle = buildSatelliteStyle(styleData);
+
+    try {
+      const initialStyle = basemap.mode === 'satellite' ? basemap.satelliteStyle : basemap.styleData;
+      glLayer = L.maplibreGL({
+        style: cloneStyle(initialStyle),
+        // Attribution is managed by setAttributionText() so it always matches the active basemap.
+        attributionControl: { customAttribution: '' }
+      }).addTo(map);
+      maplibreMap = glLayer.getMaplibreMap();
+      window.__WM_DEBUG__ = { map, getGl: () => maplibreMap, basemap };
+    } catch (error) {
+      glLayer = null;
+      maplibreMap = null;
+      activateRasterFallback();
+      return;
+    }
+
+    setAttributionText(attributionFor(basemap.mode));
+
+    maplibreMap.on('style.load', handleStyleLoad);
+    maplibreMap.on('load', () => {
+      if (baseMapFallback || baseMapReady) return;
+      markBaseMapReady();
+    });
+    maplibreMap.on('error', handleGlError);
+
+    window.setTimeout(() => {
+      if (!baseMapFallback && !baseMapReady && startToken === basemap.token) activateRasterFallback();
+    }, 12000);
+  }
+
+  function createTreeIconData() {
+    const scale = 2;
+    const size = 32;
+    const canvas = document.createElement('canvas');
+    canvas.width = size * scale;
+    canvas.height = size * scale;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.scale(scale, scale);
+
+    // Trunk
+    ctx.fillStyle = '#7a4a21';
+    ctx.beginPath();
+    ctx.moveTo(14.3, 19.2);
+    ctx.lineTo(17.7, 19.2);
+    ctx.lineTo(18.7, 29.4);
+    ctx.lineTo(13.3, 29.4);
+    ctx.closePath();
+    ctx.fill();
+
+    const drawLobes = (lobes, color) => {
+      ctx.fillStyle = color;
+      lobes.forEach(([x, y, r]) => {
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    };
+
+    // Canopy shadow, main foliage, then sunlit highlights.
+    drawLobes(
+      [[16, 11.2, 7.6], [10.2, 14.4, 5.6], [21.8, 14.4, 5.6], [12.1, 18, 5.8], [19.9, 18, 5.8]],
+      '#2e7d3b'
+    );
+    drawLobes(
+      [[15.5, 10.3, 6], [10.5, 13.5, 4.2], [20.9, 13.5, 4.2], [12.6, 17, 4.4], [19.4, 17, 4.4]],
+      '#47a34f'
+    );
+    drawLobes(
+      [[13.4, 9.6, 2.7], [18.8, 11.1, 2.2], [10.5, 13.3, 1.7], [15.4, 14.8, 1.6]],
+      '#7bc868'
+    );
+
+    return { imageData: ctx.getImageData(0, 0, canvas.width, canvas.height), pixelRatio: scale };
+  }
+
+  function setupTreeOverlay() {
+    if (!maplibreMap || treeState.layerReady || basemap.mode !== 'map' || baseMapFallback) return;
+    const icon = createTreeIconData();
+    if (!icon) return;
+
+    if (!maplibreMap.hasImage(TREE_ICON_ID)) {
+      maplibreMap.addImage(TREE_ICON_ID, icon.imageData, { pixelRatio: icon.pixelRatio });
+    }
+    if (!maplibreMap.getSource(TREE_SOURCE_ID)) {
+      maplibreMap.addSource(TREE_SOURCE_ID, { type: 'geojson', data: EMPTY_TREE_DATA });
+    }
+    if (!maplibreMap.getLayer(TREE_LAYER_ID)) {
+      const style = maplibreMap.getStyle();
+      const styleLayers = (style && style.layers) || [];
+      const firstSymbol = styleLayers.find((layer) => layer.type === 'symbol');
+      const beforeId = firstSymbol && maplibreMap.getLayer(firstSymbol.id) ? firstSymbol.id : undefined;
+      maplibreMap.addLayer(
+        {
+          id: TREE_LAYER_ID,
+          type: 'symbol',
+          source: TREE_SOURCE_ID,
+          minzoom: 15.5,
+          layout: {
+            'icon-image': TREE_ICON_ID,
+            'icon-size': ['interpolate', ['linear'], ['zoom'], 16, 0.56, 17, 0.68, 18, 0.78],
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true
+          }
+        },
+        beforeId
+      );
+    }
+
+    treeState.source = maplibreMap.getSource(TREE_SOURCE_ID);
+    treeState.layerReady = true;
+    scheduleTreeUpdate(150);
+  }
+
+  function cancelTreeRequest() {
+    treeState.requestId += 1;
+    if (treeState.controller) {
+      treeState.controller.abort();
+      treeState.controller = null;
+    }
+  }
+
+  function resetTreeState() {
+    cancelTreeRequest();
+    if (treeState.timer) {
+      window.clearTimeout(treeState.timer);
+      treeState.timer = null;
+    }
+    treeState.layerReady = false;
+    treeState.source = null;
+    treeState.activeKey = '';
+    treeState.coverage = null;
+  }
+
+  function teardownTreeOverlay() {
+    resetTreeState();
+    if (!maplibreMap) return;
+    try {
+      if (maplibreMap.getLayer(TREE_LAYER_ID)) maplibreMap.removeLayer(TREE_LAYER_ID);
+      if (maplibreMap.getSource(TREE_SOURCE_ID)) maplibreMap.removeSource(TREE_SOURCE_ID);
+    } catch (error) {
+      // The style swap already removed the overlay.
+    }
+  }
+
+  function scheduleTreeUpdate(delay = 400) {
+    if (!treeState.layerReady || !maplibreMap || basemap.mode !== 'map') return;
+    if (treeState.timer) window.clearTimeout(treeState.timer);
+    treeState.timer = window.setTimeout(() => {
+      treeState.timer = null;
+      updateTreesForView();
+    }, delay);
+  }
+
+  function updateTreesForView() {
+    if (!treeState.layerReady || !treeState.source || !maplibreMap || baseMapFallback || basemap.mode !== 'map') return;
+
+    if (map.getZoom() < CONFIG.treeMinZoom) {
+      if (treeState.controller) cancelTreeRequest();
+      treeState.activeKey = '';
+      treeState.coverage = null;
+      treeState.source.setData(EMPTY_TREE_DATA);
+      return;
+    }
+
+    const bounds = map.getBounds();
+    const view = {
+      south: Math.max(-85, bounds.getSouth()),
+      west: Math.max(-180, bounds.getWest()),
+      north: Math.min(85, bounds.getNorth()),
+      east: Math.min(180, bounds.getEast())
+    };
+    if (!(view.north > view.south && view.east > view.west)) return;
+
+    // Reuse the current overlay while the view stays inside the fetched area.
+    const covered = treeState.coverage;
+    if (
+      covered &&
+      view.south >= covered.south &&
+      view.west >= covered.west &&
+      view.north <= covered.north &&
+      view.east <= covered.east
+    ) {
+      return;
+    }
+
+    // Fetch a padded area so small pans and zooming in don't trigger new queries.
+    const latPad = (view.north - view.south) * 0.3;
+    const lngPad = (view.east - view.west) * 0.3;
+    const queryBounds = {
+      south: Math.max(-85, view.south - latPad),
+      west: Math.max(-180, view.west - lngPad),
+      north: Math.min(85, view.north + latPad),
+      east: Math.min(180, view.east + lngPad)
+    };
+    const key = [queryBounds.south, queryBounds.west, queryBounds.north, queryBounds.east]
+      .map((value) => value.toFixed(4))
+      .join(',');
+    if (key === treeState.activeKey) return;
+
+    const cached = treeState.cache.get(key);
+    if (cached) {
+      if (treeState.controller) cancelTreeRequest();
+      treeState.activeKey = key;
+      treeState.coverage = queryBounds;
+      treeState.source.setData(cached);
+      return;
+    }
+
+    const now = Date.now();
+    if (now < treeState.backoffUntil) {
+      // A pan can replace the retry timer, so reschedule while backing off.
+      scheduleTreeUpdate(Math.min(treeState.backoffUntil - now + 100, 65000));
+      return;
+    }
+    if (now - treeState.lastFetchAt < 2500) {
+      scheduleTreeUpdate(2500 - (now - treeState.lastFetchAt));
+      return;
+    }
+
+    treeState.lastFetchAt = now;
+    treeState.activeKey = key;
+    cancelTreeRequest();
+    const requestId = treeState.requestId;
+    const controller = new AbortController();
+    treeState.controller = controller;
+
+    const query =
+      '[out:json][timeout:8];' +
+      `node["natural"="tree"](${queryBounds.south.toFixed(5)},${queryBounds.west.toFixed(5)},${queryBounds.north.toFixed(5)},${queryBounds.east.toFixed(5)});` +
+      `out skel qt ${CONFIG.treeLimit};`;
+
+    fetch(`${CONFIG.overpassUrl}?data=${encodeURIComponent(query)}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+      referrerPolicy: 'strict-origin-when-cross-origin'
+    })
+      .then((response) => {
+        if (!response.ok) {
+          const error = new Error(`Overpass request failed (${response.status})`);
+          error.status = response.status;
+          throw error;
+        }
+        return response.json();
+      })
+      .then((data) => {
+        if (requestId !== treeState.requestId) return;
+        treeState.controller = null;
+        const elements = data && Array.isArray(data.elements) ? data.elements : [];
+        const features = elements
+          .filter((item) => item && Number.isFinite(item.lat) && Number.isFinite(item.lon))
+          .map((item) => ({
+            type: 'Feature',
+            properties: { id: item.id },
+            geometry: { type: 'Point', coordinates: [item.lon, item.lat] }
+          }));
+        const collection = { type: 'FeatureCollection', features };
+        treeState.cache.set(key, collection);
+        if (treeState.cache.size > 12) {
+          treeState.cache.delete(treeState.cache.keys().next().value);
+        }
+        treeState.coverage = queryBounds;
+        treeState.failures = 0;
+        treeState.backoffUntil = 0;
+        treeState.source.setData(collection);
+      })
+      .catch((error) => {
+        if (error && error.name === 'AbortError') return;
+        if (requestId === treeState.requestId) {
+          treeState.controller = null;
+          treeState.activeKey = '';
+          const status = error && error.status;
+          const baseDelay = status === 429 ? 30000 : status >= 500 || !status ? 8000 : 15000;
+          const delay = Math.min(60000, baseDelay * 2 ** Math.min(treeState.failures, 2));
+          treeState.failures += 1;
+          treeState.backoffUntil = Date.now() + delay;
+          treeState.source.setData(EMPTY_TREE_DATA);
+          scheduleTreeUpdate(delay + 150);
+        }
+      });
+  }
+
+  startBaseMap();
+  map.on('moveend', () => scheduleTreeUpdate());
+
+  /* ------------------------------------------------------------------------
+     Shared state
+     ------------------------------------------------------------------------ */
+
+  const state = {
+    mode: null, // null | 'pin' | 'pick-origin' | 'pick-destination'
+    focusToken: 0,
+    directionsOpen: false,
+    locating: false,
+    topController: null,
+    topResults: [],
+    searchMarker: null,
+    userMarker: null,
+    userAccuracy: null,
+    userLatLng: null,
+    pinCounter: 0,
+    pins: new Map(),
+    toastTimer: null,
+    route: {
+      origin: null,
+      destination: null,
+      status: 'idle', // idle | loading | success | error
+      data: null,
+      controller: null,
+      requestId: 0
+    }
+  };
+
+  const fields = {
+    origin: null,
+    destination: null
+  };
+
+  /* ------------------------------------------------------------------------
+     Small DOM + formatting helpers
+     ------------------------------------------------------------------------ */
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+
+  function createIcon(name, className = '') {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', `icon${className ? ` ${className}` : ''}`);
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', `#i-${name}`);
+    svg.appendChild(use);
+    return svg;
+  }
+
+  function createSpinner() {
+    const spinner = el('span', 'spinner');
+    spinner.setAttribute('aria-hidden', 'true');
+    return spinner;
+  }
+
+  function escapeHtml(value) {
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
+  function coordinateText(latlng) {
+    return `${latlng.lat.toFixed(6)}, ${latlng.lng.toFixed(6)}`;
+  }
+
+  function coordinateParts(latlng) {
+    return {
+      lat: latlng.lat.toFixed(6),
+      lng: latlng.lng.toFixed(6)
+    };
+  }
+
+  function formatDistance(meters) {
+    const value = Number(meters);
+    if (!Number.isFinite(value) || value < 0) return '—';
+    if (value < 1000) {
+      return `${Math.max(10, Math.round(value / 10) * 10)} m`;
+    }
+    const km = value / 1000;
+    if (km >= 100) return `${Math.round(km).toLocaleString('en-US')} km`;
+    return `${km.toFixed(1)} km`;
+  }
+
+  function formatDuration(seconds) {
+    const value = Number(seconds);
+    if (!Number.isFinite(value) || value < 0) return '—';
+    const totalMinutes = Math.max(1, Math.round(value / 60));
+    if (totalMinutes < 60) return `${totalMinutes} min`;
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    if (hours < 24) return minutes ? `${hours} hr ${minutes} min` : `${hours} hr`;
+    const days = Math.floor(hours / 24);
+    const remainder = hours % 24;
+    return remainder ? `${days} d ${remainder} hr` : `${days} d`;
+  }
+
+  function formatAccuracy(meters) {
+    const value = Number(meters);
+    if (!Number.isFinite(value)) return 'Accuracy unavailable';
+    if (value >= 1000) return `Accurate to about ±${(value / 1000).toFixed(1)} km`;
+    return `Accurate to about ±${Math.max(1, Math.round(value))} m`;
+  }
+
+  function safeText(value, fallback = '') {
+    return typeof value === 'string' && value.trim() ? value.trim() : fallback;
+  }
+
+  async function copyCoordinates(latlng) {
+    const text = coordinateText(latlng);
+    let copied = false;
+
+    if (navigator.clipboard && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      } catch (error) {
+        copied = false;
+      }
+    }
+
+    if (!copied) {
+      try {
+        const helper = el('textarea');
+        helper.value = text;
+        helper.setAttribute('readonly', '');
+        helper.style.position = 'fixed';
+        helper.style.top = '-1000px';
+        helper.style.opacity = '0';
+        document.body.appendChild(helper);
+        helper.select();
+        copied = document.execCommand('copy');
+        helper.remove();
+      } catch (error) {
+        copied = false;
+      }
+    }
+
+    if (copied) {
+      showToast('Coordinates copied to clipboard.', 'success');
+    } else {
+      showToast('Could not copy automatically. The coordinates are shown in the popup.', 'error');
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Toast + map modes
+     ------------------------------------------------------------------------ */
+
+  function showToast(message, type = 'info') {
+    const iconName = type === 'success' ? 'check' : type === 'error' ? 'alert' : 'info';
+    window.clearTimeout(state.toastTimer);
+    els.toastIcon.replaceChildren(createIcon(iconName));
+    els.toastMessage.textContent = message;
+    els.toast.className = `toast toast--${type}`;
+    els.toast.hidden = true;
+    void els.toast.offsetWidth;
+    els.toast.hidden = false;
+    state.toastTimer = window.setTimeout(hideToast, type === 'error' ? 6000 : 4200);
+  }
+
+  function hideToast() {
+    window.clearTimeout(state.toastTimer);
+    els.toast.hidden = true;
+  }
+
+  function showHint(message, iconName) {
+    els.hintIcon.replaceChildren(createIcon(iconName));
+    els.hintText.textContent = message;
+    els.hint.hidden = false;
+  }
+
+  function hideHint() {
+    els.hint.hidden = true;
+  }
+
+  function updateFieldPickButtons() {
+    Object.keys(fields).forEach((name) => {
+      const field = fields[name];
+      if (!field) return;
+      const active = state.mode === `pick-${name}`;
+      field.pickBtn.classList.toggle('is-active', active);
+      field.pickBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  function clearMode() {
+    const hadMode = Boolean(state.mode);
+    state.mode = null;
+    els.map.classList.remove('is-dropping-pin', 'is-picking-point');
+    els.pinBtn.classList.remove('is-active');
+    els.pinBtn.setAttribute('aria-pressed', 'false');
+    els.pinBtn.setAttribute('aria-label', 'Drop a pin on the map');
+    hideHint();
+    updateFieldPickButtons();
+    return hadMode;
+  }
+
+  function setMode(mode) {
+    if (state.mode === mode) {
+      clearMode();
+      return;
+    }
+
+    clearMode();
+    if (!mode) return;
+
+    map.closePopup();
+    hideTopResults();
+    Object.values(fields).forEach((field) => {
+      if (field) hideFieldResults(field.name);
+    });
+
+    state.mode = mode;
+    const picking = mode === 'pick-origin' || mode === 'pick-destination';
+    els.map.classList.toggle('is-dropping-pin', mode === 'pin');
+    els.map.classList.toggle('is-picking-point', picking);
+    els.pinBtn.classList.toggle('is-active', mode === 'pin');
+    els.pinBtn.setAttribute('aria-pressed', mode === 'pin' ? 'true' : 'false');
+    els.pinBtn.setAttribute('aria-label', mode === 'pin' ? 'Cancel dropping a pin' : 'Drop a pin on the map');
+    updateFieldPickButtons();
+
+    if (mode === 'pin') {
+      showHint('Click the map to drop a pin.', 'pin');
+    } else if (mode === 'pick-origin') {
+      showHint('Click the map to pick the start.', 'crosshair');
+    } else {
+      showHint('Click the map to pick the destination.', 'crosshair');
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Geocoding (Nominatim) — explicit searches only, throttled to 1 req/sec
+     ------------------------------------------------------------------------ */
+
+  const geocodeCache = new Map();
+  let geocodeQueue = Promise.resolve();
+  let lastGeocodeAt = 0;
+
+  function abortableDelay(ms, signal) {
+    return new Promise((resolve, reject) => {
+      if (signal && signal.aborted) {
+        reject(new DOMException('Aborted', 'AbortError'));
+        return;
+      }
+      const timer = window.setTimeout(() => {
+        if (signal) signal.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      function onAbort() {
+        window.clearTimeout(timer);
+        reject(new DOMException('Aborted', 'AbortError'));
+      }
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  function parseCoordinates(query) {
+    const match = String(query)
+      .trim()
+      .match(/^([+-]?\d{1,2}(?:\.\d+)?)\s*[, ]\s*([+-]?\d{1,3}(?:\.\d+)?)$/);
+    if (!match) return null;
+    const lat = Number(match[1]);
+    const lng = Number(match[2]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+    if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+    return {
+      name: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+      display_name: 'Coordinates',
+      lat: String(lat),
+      lon: String(lng),
+      class: 'coordinates',
+      type: 'coordinates',
+      boundingbox: null
+    };
+  }
+
+  function geocode(query, signal) {
+    const cleaned = String(query).trim().replace(/\s+/g, ' ').slice(0, 160);
+    const coordinates = parseCoordinates(cleaned);
+    if (coordinates) return Promise.resolve([coordinates]);
+
+    const key = cleaned.toLowerCase();
+    if (geocodeCache.has(key)) return Promise.resolve(geocodeCache.get(key));
+
+    const task = async () => {
+      const wait = Math.max(0, CONFIG.geocodeMinIntervalMs - (Date.now() - lastGeocodeAt));
+      if (wait > 0) await abortableDelay(wait, signal);
+      if (signal && signal.aborted) throw new DOMException('Aborted', 'AbortError');
+
+      lastGeocodeAt = Date.now();
+      let response;
+      try {
+        const url = `${CONFIG.nominatimUrl}?format=jsonv2&addressdetails=1&limit=6&accept-language=en&q=${encodeURIComponent(cleaned)}`;
+        response = await fetch(url, {
+          signal,
+          headers: { Accept: 'application/json' }
+        });
+      } catch (error) {
+        if (error && error.name === 'AbortError') throw error;
+        const networkError = new Error('Geocoder network failure');
+        networkError.userMessage = 'Search is unavailable right now. Check your internet connection and try again.';
+        throw networkError;
+      }
+
+      if (!response.ok) {
+        const httpError = new Error(`Geocoder HTTP ${response.status}`);
+        httpError.userMessage =
+          response.status === 429
+            ? 'Too many searches were sent at once. Wait a moment and try again.'
+            : 'Search is temporarily unavailable. Please try again in a moment.';
+        throw httpError;
+      }
+
+      let data;
+      try {
+        data = await response.json();
+      } catch (error) {
+        const parseError = new Error('Invalid geocoder response');
+        parseError.userMessage = 'The search service returned an unexpected response. Please try again.';
+        throw parseError;
+      }
+
+      if (!Array.isArray(data)) {
+        const formatError = new Error('Unexpected geocoder response');
+        formatError.userMessage = 'The search service returned an unexpected response. Please try again.';
+        throw formatError;
+      }
+
+      const results = data
+        .filter((item) => item && Number.isFinite(Number(item.lat)) && Number.isFinite(Number(item.lon)))
+        .slice(0, 6);
+
+      geocodeCache.set(key, results);
+      if (geocodeCache.size > 40) {
+        const oldestKey = geocodeCache.keys().next().value;
+        geocodeCache.delete(oldestKey);
+      }
+      return results;
+    };
+
+    const pending = geocodeQueue.then(task, task);
+    geocodeQueue = pending.catch(() => {});
+    return pending;
+  }
+
+  /* ------------------------------------------------------------------------
+     Place normalisation helpers
+     ------------------------------------------------------------------------ */
+
+  const TYPE_LABELS = Object.freeze({
+    city: 'City', town: 'Town', village: 'Village', hamlet: 'Village', municipality: 'Municipality',
+    suburb: 'Suburb', neighbourhood: 'Neighbourhood', quarter: 'Neighbourhood', city_block: 'Area',
+    residential: 'Street', road: 'Street', pedestrian: 'Street', footway: 'Path', path: 'Path',
+    cycleway: 'Path', service: 'Road', track: 'Path', primary: 'Road', secondary: 'Road',
+    tertiary: 'Road', trunk: 'Road', motorway: 'Road', living_street: 'Street', steps: 'Steps',
+    house: 'Address', house_number: 'Address', building: 'Building', address: 'Address',
+    amenity: 'Place', shop: 'Shop', tourism: 'Landmark', attraction: 'Attraction', viewpoint: 'Viewpoint',
+    restaurant: 'Restaurant', cafe: 'Cafe', fast_food: 'Restaurant', bar: 'Bar', pub: 'Pub',
+    school: 'School', college: 'College', university: 'University', hospital: 'Hospital',
+    clinic: 'Clinic', pharmacy: 'Pharmacy', bank: 'Bank', atm: 'ATM', hotel: 'Hotel',
+    park: 'Park', garden: 'Garden', playground: 'Playground', stadium: 'Stadium', sports_centre: 'Sports centre',
+    natural: 'Nature', peak: 'Peak', water: 'Water', bay: 'Bay', beach: 'Beach', island: 'Island',
+    forest: 'Forest', wood: 'Wood', railway: 'Railway', station: 'Station', bus_station: 'Bus station',
+    aerodrome: 'Airport', airport: 'Airport', terminal: 'Terminal', ferry_terminal: 'Ferry terminal',
+    county: 'County', state: 'Region', region: 'Region', country: 'Country', state_district: 'District',
+    administrative: 'Area', boundary: 'Area', postcode: 'Postcode', yes: 'Place', coordinates: 'Coordinates',
+    commercial: 'Area', industrial: 'Area', retail: 'Area', historic: 'Historic site', monument: 'Monument',
+    memorial: 'Memorial', museum: 'Museum', place_of_worship: 'Place of worship', church: 'Church',
+    mosque: 'Mosque', synagogue: 'Synagogue', temple: 'Temple', government: 'Government office',
+    police: 'Police station', fire_station: 'Fire station', post_office: 'Post office', library: 'Library',
+    cinema: 'Cinema', theatre: 'Theatre', marketplace: 'Market', water_park: 'Water park', zoo: 'Zoo',
+    theme_park: 'Theme park', camp_site: 'Campsite', campsite: 'Campsite', picnic_site: 'Picnic site',
+    bus_stop: 'Bus stop', tram_stop: 'Tram stop', subway_entrance: 'Station entrance'
+  });
+
+  function titleCase(value) {
+    return String(value)
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, (character) => character.toUpperCase());
+  }
+
+  function placeTypeLabel(result) {
+    const type = safeText(result && result.type);
+    const rawClass = safeText(result && result.class) || safeText(result && result.category);
+    const addressType = safeText(result && result.addresstype);
+    const genericType = !type || type === 'yes' || type === 'administrative' || type === 'boundary';
+    if (genericType && addressType && TYPE_LABELS[addressType]) return TYPE_LABELS[addressType];
+    if (type && TYPE_LABELS[type]) return TYPE_LABELS[type];
+    if (rawClass && TYPE_LABELS[rawClass] && genericType) return TYPE_LABELS[rawClass];
+    if (type) return titleCase(type);
+    if (addressType) return titleCase(addressType);
+    if (rawClass) return titleCase(rawClass);
+    return 'Place';
+  }
+
+  function resultTitle(result) {
+    const name = safeText(result && result.name);
+    if (name) return name;
+    if (result && result.class === 'coordinates') {
+      return `${Number(result.lat).toFixed(6)}, ${Number(result.lon).toFixed(6)}`;
+    }
+    const firstSegment = safeText(result && result.display_name).split(',').map((part) => part.trim()).filter(Boolean)[0];
+    return firstSegment || 'Selected place';
+  }
+
+  function shortAddress(result, title) {
+    const full = safeText(result && result.display_name);
+    if (!full) return '';
+    const parts = full.split(',').map((part) => part.trim()).filter(Boolean);
+    if (!parts.length) return '';
+    const start = parts[0].toLowerCase() === String(title).toLowerCase() ? 1 : 0;
+    return parts.slice(start, start + 4).join(', ');
+  }
+
+  function pointFromResult(result) {
+    const lat = Number(result.lat);
+    const lng = Number(result.lon);
+    const label = resultTitle(result);
+    const isCoordinates = result.class === 'coordinates';
+    return {
+      lat,
+      lng,
+      label,
+      address: isCoordinates ? '' : shortAddress(result, label),
+      typeLabel: placeTypeLabel(result),
+      rawClass: safeText(result.class) || safeText(result.category),
+      rawType: safeText(result.type),
+      addressType: safeText(result.addresstype),
+      boundingbox: Array.isArray(result.boundingbox) ? result.boundingbox : null,
+      source: 'search'
+    };
+  }
+
+  function pointFromLatLng(latlng, options = {}) {
+    const label = options.label || coordinateText(latlng);
+    return {
+      lat: latlng.lat,
+      lng: latlng.lng,
+      label,
+      address: options.address || '',
+      typeLabel: options.typeLabel || 'Map point',
+      rawClass: 'coordinates',
+      rawType: 'coordinates',
+      addressType: '',
+      boundingbox: null,
+      source: options.source || 'map'
+    };
+  }
+
+  /* ------------------------------------------------------------------------
+     Custom marker icons + popup content
+     ------------------------------------------------------------------------ */
+
+  function createPinMarkerIcon(kind) {
+    const isSearch = kind === 'search';
+    const color = isSearch ? COLORS.search : COLORS.pin;
+    const glyph = isSearch
+      ? `<circle cx="19.2" cy="17.9" r="2.4" fill="none" stroke="${color}" stroke-width="1.8"/><path d="m21 19.7 2.2 2.2" stroke="${color}" stroke-width="1.8" stroke-linecap="round"/>`
+      : `<circle cx="20" cy="18.6" r="2.7" fill="${color}"/>`;
+    const html =
+      `<div class="map-pin-marker" style="--marker-color:${color}">` +
+      `<svg viewBox="0 0 40 50" aria-hidden="true">` +
+      `<path d="M20 2C10.6 2 3 9.4 3 18.6 3 31 20 48 20 48s17-17 17-29.4C37 9.4 29.4 2 20 2Z" fill="${color}"/>` +
+      `<circle cx="20" cy="18.6" r="6.4" fill="#ffffff"/>${glyph}</svg></div>`;
+    return L.divIcon({
+      className: 'waypoint-div-icon',
+      html,
+      iconSize: [40, 50],
+      iconAnchor: [20, 48],
+      popupAnchor: [0, -44]
+    });
+  }
+
+  function createRouteMarkerIcon(letter, color) {
+    return L.divIcon({
+      className: 'waypoint-div-icon',
+      html: `<div class="route-badge-marker" style="--marker-color:${color}"><span>${escapeHtml(letter)}</span></div>`,
+      iconSize: [34, 42],
+      iconAnchor: [17, 41],
+      popupAnchor: [0, -36]
+    });
+  }
+
+  function createUserMarkerIcon() {
+    return L.divIcon({
+      className: 'waypoint-div-icon user-location-icon',
+      html: '<div class="user-location-marker"><span class="user-location-pulse"></span><span class="user-location-dot"></span></div>',
+      iconSize: [26, 26],
+      iconAnchor: [13, 13],
+      popupAnchor: [0, -15]
+    });
+  }
+
+  function popupOptions() {
+    return {
+      className: 'waypoint-popup',
+      maxWidth: 300,
+      minWidth: 242,
+      autoPanPaddingTopLeft: L.point(18, 92),
+      autoPanPaddingBottomRight: L.point(18, 62),
+      closeButton: true,
+      closeOnEscapeKey: true
+    };
+  }
+
+  function attachPopup(marker, content) {
+    marker.bindPopup(L.popup(popupOptions()).setContent(content));
+  }
+
+  function buildCoordBlock(latlng) {
+    const parts = coordinateParts(latlng);
+    const block = el('div', 'coord-block');
+    block.setAttribute('aria-label', 'Coordinates');
+    const latItem = el('div', 'coord-item');
+    latItem.append(el('span', 'coord-label', 'Latitude'), el('span', 'coord-value', parts.lat));
+    const lngItem = el('div', 'coord-item');
+    lngItem.append(el('span', 'coord-label', 'Longitude'), el('span', 'coord-value', parts.lng));
+    block.append(latItem, lngItem);
+    return block;
+  }
+
+  function buildPopupButton(action) {
+    const button = el('button', `popup-btn popup-btn--${action.variant || 'secondary'}`);
+    button.type = 'button';
+    if (action.iconName) button.appendChild(createIcon(action.iconName));
+    if (action.label) button.appendChild(document.createTextNode(action.label));
+    if (!action.label || action.ariaLabel) {
+      button.setAttribute('aria-label', action.ariaLabel || action.label);
+    }
+    if (action.title || (!action.label && action.ariaLabel)) {
+      button.title = action.title || action.ariaLabel;
+    }
+    if (action.onClick) button.addEventListener('click', action.onClick);
+    return button;
+  }
+
+  function buildPopupContent(options) {
+    const card = el('div', 'popup-card');
+    const head = el('div', 'popup-head');
+    const eyebrow = el('span', `popup-eyebrow${options.tone === 'rose' ? ' popup-eyebrow--rose' : ''}`);
+    if (options.eyebrowIcon) eyebrow.appendChild(createIcon(options.eyebrowIcon));
+    eyebrow.appendChild(document.createTextNode(options.eyebrow || 'Location'));
+    head.append(eyebrow, el('h3', 'popup-title', options.title || 'Selected location'));
+    card.appendChild(head);
+
+    if (options.description) {
+      card.appendChild(el('p', 'popup-description', options.description));
+    }
+
+    card.appendChild(buildCoordBlock(options.latlng));
+
+    if (options.actions && options.actions.length) {
+      const row = el('div', 'popup-actions');
+      options.actions.forEach((action) => row.appendChild(buildPopupButton(action)));
+      card.appendChild(row);
+    }
+
+    if (options.footerActions && options.footerActions.length) {
+      const footer = el('div', 'popup-footer');
+      options.footerActions.forEach((action) => footer.appendChild(buildPopupButton(action)));
+      card.appendChild(footer);
+    }
+
+    return card;
+  }
+
+  function buildSearchPopup(point) {
+    const latlng = L.latLng(point.lat, point.lng);
+    return buildPopupContent({
+      eyebrow: point.typeLabel || 'Search result',
+      eyebrowIcon: 'search',
+      title: point.label,
+      description: point.address || '',
+      latlng,
+      actions: [
+        {
+          label: 'Directions',
+          iconName: 'directions',
+          variant: 'primary',
+          onClick: () => {
+            map.closePopup();
+            openDirections({ destination: point });
+          }
+        },
+        {
+          iconName: 'copy',
+          variant: 'secondary icon',
+          ariaLabel: 'Copy coordinates',
+          title: 'Copy coordinates',
+          onClick: () => copyCoordinates(latlng)
+        }
+      ]
+    });
+  }
+
+  function buildPinPopup(point, pinId) {
+    const latlng = L.latLng(point.lat, point.lng);
+    return buildPopupContent({
+      eyebrow: 'Dropped pin',
+      eyebrowIcon: 'pin',
+      tone: 'rose',
+      title: 'Dropped pin',
+      description: 'A custom point you placed on the map.',
+      latlng,
+      actions: [
+        {
+          label: 'Directions',
+          iconName: 'directions',
+          variant: 'primary',
+          onClick: () => {
+            map.closePopup();
+            openDirections({ destination: point });
+          }
+        },
+        {
+          label: 'Start here',
+          iconName: 'navigation',
+          variant: 'secondary',
+          onClick: () => {
+            map.closePopup();
+            openDirections({ origin: point });
+          }
+        }
+      ],
+      footerActions: [
+        {
+          label: 'Copy',
+          iconName: 'copy',
+          variant: 'ghost',
+          ariaLabel: 'Copy coordinates',
+          title: 'Copy coordinates',
+          onClick: () => copyCoordinates(latlng)
+        },
+        {
+          label: 'Remove pin',
+          iconName: 'trash',
+          variant: 'ghost danger',
+          onClick: () => {
+            map.closePopup();
+            removePin(pinId);
+          }
+        }
+      ]
+    });
+  }
+
+  function buildUserPopup(latlng, accuracy) {
+    const point = pointFromLatLng(latlng, {
+      label: coordinateText(latlng),
+      typeLabel: 'Current location',
+      source: 'location'
+    });
+    return buildPopupContent({
+      eyebrow: 'Your location',
+      eyebrowIcon: 'locate',
+      title: 'You are here',
+      description: `${formatAccuracy(accuracy)}. This point comes directly from your browser.`,
+      latlng,
+      actions: [
+        {
+          label: 'Directions from here',
+          iconName: 'directions',
+          variant: 'primary',
+          onClick: () => {
+            map.closePopup();
+            openDirections({ origin: point });
+          }
+        },
+        {
+          iconName: 'copy',
+          variant: 'secondary icon',
+          ariaLabel: 'Copy coordinates',
+          title: 'Copy coordinates',
+          onClick: () => copyCoordinates(latlng)
+        }
+      ]
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     Dropped pins
+     ------------------------------------------------------------------------ */
+
+  function dropPin(latlng) {
+    const point = pointFromLatLng(latlng, {
+      label: coordinateText(latlng),
+      typeLabel: 'Dropped pin',
+      source: 'pin'
+    });
+    const pinId = ++state.pinCounter;
+    const marker = L.marker(latlng, {
+      icon: createPinMarkerIcon('pin'),
+      title: 'Dropped pin',
+      alt: 'Dropped pin',
+      zIndexOffset: 450,
+      keyboard: true
+    });
+    attachPopup(marker, buildPinPopup(point, pinId));
+    layers.pins.addLayer(marker);
+    state.pins.set(pinId, marker);
+    marker.openPopup();
+  }
+
+  function removePin(pinId) {
+    const marker = state.pins.get(pinId);
+    if (!marker) return;
+    layers.pins.removeLayer(marker);
+    state.pins.delete(pinId);
+  }
+
+  function onMapClick(event) {
+    hideTopResults();
+    Object.values(fields).forEach((field) => {
+      if (field) hideFieldResults(field.name);
+    });
+
+    if (state.mode === 'pin') {
+      dropPin(event.latlng);
+      clearMode();
+      return;
+    }
+
+    if (state.mode === 'pick-origin' || state.mode === 'pick-destination') {
+      const fieldName = state.mode === 'pick-origin' ? 'origin' : 'destination';
+      const point = pointFromLatLng(event.latlng, {
+        label: coordinateText(event.latlng),
+        typeLabel: fieldName === 'origin' ? 'Map starting point' : 'Map destination',
+        source: 'map-pick'
+      });
+      setFieldPoint(fieldName, point);
+      clearMode();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Current location (browser Geolocation API)
+     ------------------------------------------------------------------------ */
+
+  function setLocatingUI(loading) {
+    state.locating = loading;
+    els.locateBtn.classList.toggle('is-loading', loading);
+    els.locateBtn.setAttribute('aria-busy', loading ? 'true' : 'false');
+    els.locateBtn.setAttribute('aria-label', loading ? 'Finding your location' : 'Show my current location');
+  }
+
+  function locateUser() {
+    if (state.locating) return;
+
+    if (!('geolocation' in navigator)) {
+      showToast('This browser does not support location detection.', 'error');
+      return;
+    }
+
+    if (!window.isSecureContext) {
+      showToast('Location needs a secure connection. Open this page over HTTPS or localhost and try again.', 'error');
+      return;
+    }
+
+    setLocatingUI(true);
+    try {
+      navigator.geolocation.getCurrentPosition(handleLocationSuccess, handleLocationError, {
+        enableHighAccuracy: true,
+        timeout: 12000,
+        maximumAge: 30000
+      });
+    } catch (error) {
+      setLocatingUI(false);
+      showToast('Your location could not be requested. Please try again.', 'error');
+    }
+  }
+
+  function handleLocationSuccess(position) {
+    setLocatingUI(false);
+    const coords = (position && position.coords) || {};
+    const lat = Number(coords.latitude);
+    const lng = Number(coords.longitude);
+    const accuracy = Number(coords.accuracy);
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      showToast('Your browser returned an invalid location. Please try again.', 'error');
+      return;
+    }
+
+    const latlng = L.latLng(lat, lng);
+    state.userLatLng = latlng;
+    state.focusToken += 1;
+    map.closePopup();
+
+    if (!state.userMarker) {
+      state.userMarker = L.marker(latlng, {
+        icon: createUserMarkerIcon(),
+        title: 'Your current location',
+        alt: 'Your current location',
+        zIndexOffset: 1000,
+        keyboard: true,
+        riseOnHover: true
+      }).addTo(map);
+    } else {
+      state.userMarker.setLatLng(latlng);
+    }
+
+    if (Number.isFinite(accuracy) && accuracy > 0) {
+      if (!state.userAccuracy) {
+        state.userAccuracy = L.circle(latlng, {
+          radius: accuracy,
+          color: '#2563eb',
+          weight: 1,
+          opacity: 0.22,
+          fillColor: '#2563eb',
+          fillOpacity: 0.08,
+          interactive: false
+        }).addTo(layers.accuracy);
+      } else {
+        state.userAccuracy.setLatLng(latlng).setRadius(accuracy);
+      }
+    }
+
+    attachPopup(state.userMarker, buildUserPopup(latlng, accuracy));
+
+    const targetZoom = Math.max(map.getZoom(), 15);
+    if (prefersReducedMotion) {
+      map.setView(latlng, targetZoom);
+    } else {
+      map.flyTo(latlng, targetZoom, { duration: 0.85 });
+    }
+
+    if (Number.isFinite(accuracy) && accuracy > 200) {
+      const readable = accuracy >= 1000 ? `${(accuracy / 1000).toFixed(1)} km` : `${Math.round(accuracy)} m`;
+      showToast(`Location found, but accuracy is low (about ±${readable}). Move to an open area for a better fix.`, 'info');
+    } else {
+      showToast('Centered on your current location.', 'success');
+    }
+  }
+
+  function handleLocationError(error) {
+    setLocatingUI(false);
+    const code = error && typeof error.code === 'number' ? error.code : -1;
+    let message = 'Your location could not be determined right now. Please try again.';
+    if (code === 1) {
+      message = 'Location access was denied. Allow location access for this site in your browser settings, then try again.';
+    } else if (code === 2) {
+      message = 'Your location could not be determined. Check that location services are turned on and try again.';
+    } else if (code === 3) {
+      message = 'The location request timed out. Please try again.';
+    }
+    showToast(message, 'error');
+  }
+
+  /* ------------------------------------------------------------------------
+     Search UI — shared results + top search bar
+     ------------------------------------------------------------------------ */
+
+  function renderSearchMessage(container, options) {
+    const type = options.type || 'empty';
+    container.replaceChildren();
+    container.hidden = false;
+    const wrap = el('div', `search-message search-message--${type}`);
+    const iconWrap = el('span', 'message-icon');
+    iconWrap.appendChild(type === 'loading' ? createSpinner() : createIcon(type === 'error' ? 'alert' : 'search'));
+    const body = el('div', 'message-body');
+    body.append(el('strong', '', options.title), el('p', '', options.text));
+    if (options.onRetry) {
+      const retry = el('button', 'message-retry', 'Try again');
+      retry.type = 'button';
+      retry.addEventListener('click', options.onRetry);
+      body.appendChild(retry);
+    }
+    wrap.append(iconWrap, body);
+    container.appendChild(wrap);
+  }
+
+  function createResultItem(point, onSelect) {
+    const button = el('button', 'result-item');
+    button.type = 'button';
+    button.setAttribute('role', 'option');
+    const iconWrap = el('span', 'result-icon');
+    iconWrap.appendChild(createIcon(point.rawClass === 'coordinates' ? 'crosshair' : 'pin'));
+    const body = el('span', 'result-body');
+    body.append(
+      el('span', 'result-name', point.label),
+      el('span', 'result-address', point.address || point.typeLabel || 'Coordinates')
+    );
+    button.append(iconWrap, body, el('span', 'result-type', point.typeLabel || 'Place'));
+    button.addEventListener('click', () => onSelect(point));
+    return button;
+  }
+
+  function setTopSearchLoading(loading) {
+    els.searchSubmit.classList.toggle('is-loading', loading);
+    els.searchSubmit.setAttribute('aria-busy', loading ? 'true' : 'false');
+  }
+
+  function updateSearchClear() {
+    els.searchClear.hidden = els.searchInput.value.length === 0;
+  }
+
+  function hideTopResults() {
+    if (state.topController) {
+      state.topController.abort();
+      state.topController = null;
+    }
+    setTopSearchLoading(false);
+    els.searchResults.hidden = true;
+    els.searchResults.replaceChildren();
+    els.searchInput.setAttribute('aria-expanded', 'false');
+    els.searchInput.removeAttribute('aria-busy');
+  }
+
+  function showTopMessage(options) {
+    els.searchResults.hidden = false;
+    els.searchInput.setAttribute('aria-expanded', 'true');
+    renderSearchMessage(els.searchResults, options);
+  }
+
+  function renderTopResults(points) {
+    els.searchResults.replaceChildren();
+    els.searchResults.hidden = false;
+    els.searchInput.setAttribute('aria-expanded', 'true');
+
+    const head = el('div', 'results-head');
+    head.append(
+      el('span', '', 'Search results'),
+      el('span', 'results-count', `${points.length} ${points.length === 1 ? 'place' : 'places'}`)
+    );
+    const list = el('div', 'results-list');
+    list.setAttribute('role', 'listbox');
+    list.setAttribute('aria-label', 'Search results');
+    points.forEach((point) => list.appendChild(createResultItem(point, () => selectTopResult(point))));
+    els.searchResults.append(head, list);
+  }
+
+  async function runTopSearch() {
+    const query = els.searchInput.value.trim();
+
+    if (state.topController) {
+      state.topController.abort();
+      state.topController = null;
+    }
+
+    if (!query) {
+      setTopSearchLoading(false);
+      showTopMessage({
+        type: 'empty',
+        title: 'Enter a place to search',
+        text: 'Type a city, street, landmark, or address, then press Enter.'
+      });
+      els.searchInput.focus();
+      return;
+    }
+
+    if (query.length < 2 && !parseCoordinates(query)) {
+      setTopSearchLoading(false);
+      showTopMessage({
+        type: 'empty',
+        title: 'Keep typing',
+        text: 'Enter at least two characters, or paste latitude and longitude.'
+      });
+      els.searchInput.focus();
+      return;
+    }
+
+    const controller = new AbortController();
+    state.topController = controller;
+    setTopSearchLoading(true);
+    els.searchInput.setAttribute('aria-busy', 'true');
+    els.searchInput.setAttribute('aria-expanded', 'true');
+    els.searchResults.hidden = false;
+    renderSearchMessage(els.searchResults, {
+      type: 'loading',
+      title: 'Searching the map…',
+      text: 'Looking for places that match your search.'
+    });
+
+    try {
+      const rawResults = await geocode(query, controller.signal);
+      if (controller.signal.aborted || state.topController !== controller) return;
+
+      const points = rawResults
+        .map(pointFromResult)
+        .filter((point) => Number.isFinite(point.lat) && Number.isFinite(point.lng));
+
+      state.topResults = points;
+      if (!points.length) {
+        const shownQuery = query.length > 56 ? `${query.slice(0, 56)}…` : query;
+        renderSearchMessage(els.searchResults, {
+          type: 'empty',
+          title: 'No places found',
+          text: `We couldn't find a match for “${shownQuery}”. Check the spelling or try a more specific place or address.`
+        });
+        return;
+      }
+
+      renderTopResults(points);
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+      if (state.topController !== controller) return;
+      renderSearchMessage(els.searchResults, {
+        type: 'error',
+        title: 'Search failed',
+        text: (error && error.userMessage) || 'Search is unavailable right now. Please try again.',
+        onRetry: runTopSearch
+      });
+    } finally {
+      if (state.topController === controller) {
+        state.topController = null;
+        setTopSearchLoading(false);
+        els.searchInput.removeAttribute('aria-busy');
+      }
+    }
+  }
+
+  function selectTopResult(point) {
+    hideTopResults();
+    els.searchInput.value = point.label;
+    updateSearchClear();
+    els.searchInput.blur();
+
+    if (state.directionsOpen) closeDirections();
+    clearMode();
+    showSearchResultOnMap(point);
+  }
+
+  function getAreaView(point) {
+    if (!point.boundingbox || (point.rawClass !== 'place' && point.rawClass !== 'boundary')) return null;
+    const values = point.boundingbox.map(Number);
+    if (values.length !== 4 || values.some((value) => !Number.isFinite(value))) return null;
+    const [south, north, west, east] = values;
+    if (south > north || west > east) return null;
+    const bounds = L.latLngBounds([south, west], [north, east]);
+    if (!bounds.isValid()) return null;
+    const maxZoomByType = {
+      country: 6,
+      state: 9,
+      region: 9,
+      county: 11,
+      city: 13,
+      town: 14,
+      village: 15,
+      municipality: 13,
+      administrative: 13
+    };
+    const typeKey = point.addressType || point.rawType;
+    const maxZoom = maxZoomByType[typeKey] || (point.rawClass === 'boundary' ? 11 : 14);
+    return { bounds, maxZoom };
+  }
+
+  function zoomForPoint(point) {
+    if (point.rawClass === 'coordinates') {
+      return Math.min(Math.max(map.getZoom(), 15), 17);
+    }
+    const zoomByType = {
+      house: 18, building: 18, house_number: 18, address: 18,
+      road: 17, residential: 17, pedestrian: 17, footway: 17, path: 17,
+      neighbourhood: 16, quarter: 16, suburb: 15,
+      village: 14, town: 13, city: 12, municipality: 12,
+      county: 11, state: 9, region: 9, country: 6,
+      administrative: 12, boundary: 11
+    };
+    const typeKey = point.addressType || point.rawType;
+    if (zoomByType[typeKey]) return zoomByType[typeKey];
+    if (zoomByType[point.rawType]) return zoomByType[point.rawType];
+    if (point.rawClass === 'highway') return 17;
+    if (point.rawClass === 'place') return 14;
+    return 17;
+  }
+
+  function focusMapOnPoint(point, marker) {
+    const token = ++state.focusToken;
+    let fallbackTimer = null;
+
+    const openPopup = () => {
+      if (fallbackTimer) window.clearTimeout(fallbackTimer);
+      if (token !== state.focusToken || state.searchMarker !== marker) return;
+      if (!map.hasLayer(marker)) return;
+      marker.openPopup();
+    };
+
+    const finish = () => {
+      map.off('moveend', finish);
+      openPopup();
+    };
+
+    const area = getAreaView(point);
+    if (area) {
+      if (prefersReducedMotion) {
+        map.fitBounds(area.bounds, {
+          paddingTopLeft: L.point(36, 98),
+          paddingBottomRight: L.point(48, 54),
+          maxZoom: area.maxZoom,
+          animate: false
+        });
+        openPopup();
+        return;
+      }
+      map.fitBounds(area.bounds, {
+        paddingTopLeft: L.point(36, 98),
+        paddingBottomRight: L.point(48, 54),
+        maxZoom: area.maxZoom,
+        animate: true,
+        duration: 0.65
+      });
+      map.once('moveend', finish);
+      fallbackTimer = window.setTimeout(openPopup, 950);
+      return;
+    }
+
+    const targetZoom = zoomForPoint(point);
+    const target = L.latLng(point.lat, point.lng);
+    if (prefersReducedMotion) {
+      map.setView(target, targetZoom);
+      openPopup();
+      return;
+    }
+    if (map.getCenter().distanceTo(target) < 1 && map.getZoom() === targetZoom) {
+      openPopup();
+      return;
+    }
+    map.flyTo(target, targetZoom, { duration: 0.85 });
+    map.once('moveend', finish);
+    fallbackTimer = window.setTimeout(openPopup, 1300);
+  }
+
+  function showSearchResultOnMap(point) {
+    if (state.searchMarker) layers.search.removeLayer(state.searchMarker);
+    const marker = L.marker([point.lat, point.lng], {
+      icon: createPinMarkerIcon('search'),
+      title: point.label,
+      alt: point.label,
+      zIndexOffset: 600,
+      keyboard: true
+    });
+    attachPopup(marker, buildSearchPopup(point));
+    layers.search.addLayer(marker);
+    state.searchMarker = marker;
+    focusMapOnPoint(point, marker);
+  }
+
+  /* ------------------------------------------------------------------------
+     Directions panel — fields + open/close
+     ------------------------------------------------------------------------ */
+
+  const routeMarkers = {
+    origin: null,
+    destination: null
+  };
+
+  function createFieldController(name) {
+    const group = els.panel.querySelector(`.field-group[data-field="${name}"]`);
+    return {
+      name,
+      group,
+      shell: group.querySelector('.field-shell'),
+      input: name === 'origin' ? els.originInput : els.destinationInput,
+      results: name === 'origin' ? els.originResults : els.destinationResults,
+      searchBtn: group.querySelector('[data-action="search"]'),
+      pickBtn: group.querySelector('[data-action="pick"]'),
+      controller: null,
+      loading: false,
+      lastQuery: ''
+    };
+  }
+
+  fields.origin = createFieldController('origin');
+  fields.destination = createFieldController('destination');
+
+  function setFieldLoading(name, loading) {
+    const field = fields[name];
+    field.loading = loading;
+    field.searchBtn.classList.toggle('is-loading', loading);
+    field.input.setAttribute('aria-busy', loading ? 'true' : 'false');
+  }
+
+  function hideFieldResults(name) {
+    const field = fields[name];
+    if (!field) return;
+    if (field.controller) {
+      field.controller.abort();
+      field.controller = null;
+    }
+    setFieldLoading(name, false);
+    field.results.hidden = true;
+    field.results.replaceChildren();
+    field.input.setAttribute('aria-expanded', 'false');
+    field.input.removeAttribute('aria-busy');
+  }
+
+  function showFieldMessage(name, options) {
+    const field = fields[name];
+    field.results.hidden = false;
+    field.input.setAttribute('aria-expanded', 'true');
+    renderSearchMessage(field.results, options);
+  }
+
+  function renderFieldResults(name, points) {
+    const field = fields[name];
+    field.results.replaceChildren();
+    field.results.hidden = false;
+    field.input.setAttribute('aria-expanded', 'true');
+    points.forEach((point) => field.results.appendChild(createResultItem(point, () => selectFieldResult(name, point))));
+  }
+
+  async function runFieldSearch(name) {
+    const field = fields[name];
+    const query = field.input.value.trim();
+
+    if (field.controller) {
+      field.controller.abort();
+      field.controller = null;
+    }
+
+    if (!query) {
+      setFieldLoading(name, false);
+      showFieldMessage(name, {
+        type: 'empty',
+        title: 'Enter a location',
+        text: 'Type a place, address, or latitude,longitude first.'
+      });
+      field.input.focus();
+      return;
+    }
+
+    if (query.length < 2 && !parseCoordinates(query)) {
+      setFieldLoading(name, false);
+      showFieldMessage(name, {
+        type: 'empty',
+        title: 'Keep typing',
+        text: 'Enter at least two characters, or paste latitude and longitude.'
+      });
+      field.input.focus();
+      return;
+    }
+
+    const currentPoint = state.route[name];
+    if (currentPoint && query === currentPoint.label) {
+      field.input.focus();
+      return;
+    }
+
+    const controller = new AbortController();
+    field.controller = controller;
+    field.lastQuery = query;
+    setFieldLoading(name, true);
+    showFieldMessage(name, {
+      type: 'loading',
+      title: 'Searching…',
+      text: `Looking for “${query.length > 44 ? `${query.slice(0, 44)}…` : query}”.`
+    });
+
+    try {
+      const rawResults = await geocode(query, controller.signal);
+      if (controller.signal.aborted || field.controller !== controller) return;
+
+      const points = rawResults
+        .map(pointFromResult)
+        .filter((point) => Number.isFinite(point.lat) && Number.isFinite(point.lng));
+
+      if (!points.length) {
+        showFieldMessage(name, {
+          type: 'empty',
+          title: 'No places found',
+          text: 'Try a more specific name, a nearby landmark, or an address with a city.'
+        });
+        return;
+      }
+
+      renderFieldResults(name, points);
+    } catch (error) {
+      if ((error && error.name === 'AbortError') || field.controller !== controller) return;
+      showFieldMessage(name, {
+        type: 'error',
+        title: 'Search failed',
+        text: (error && error.userMessage) || 'Search is unavailable right now. Please try again.',
+        onRetry: () => runFieldSearch(name)
+      });
+    } finally {
+      if (field.controller === controller) {
+        field.controller = null;
+        setFieldLoading(name, false);
+        field.input.removeAttribute('aria-busy');
+      }
+    }
+  }
+
+  function selectFieldResult(name, point) {
+    const field = fields[name];
+    hideFieldResults(name);
+    field.input.blur();
+    setFieldPoint(name, point);
+  }
+
+  function setFieldPoint(name, point) {
+    const field = fields[name];
+    hideFieldResults(name);
+    state.route[name] = point ? { ...point } : null;
+    field.input.value = point ? point.label : '';
+    field.input.title = point && point.address ? point.address : '';
+    field.shell.classList.toggle('is-resolved', Boolean(point));
+    field.input.setAttribute('aria-invalid', 'false');
+    onRoutePointsChanged();
+  }
+
+  function handleFieldInput(name) {
+    const field = fields[name];
+    const currentPoint = state.route[name];
+    hideFieldResults(name);
+
+    if (currentPoint && field.input.value.trim() !== currentPoint.label) {
+      state.route[name] = null;
+      field.input.title = '';
+      field.shell.classList.remove('is-resolved');
+      onRoutePointsChanged();
+    }
+  }
+
+  function handleFieldKeydown(name, event) {
+    const field = fields[name];
+
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const firstResult = field.results.querySelector('.result-item');
+      const query = field.input.value.trim();
+      if (!field.results.hidden && firstResult && !field.loading && query === field.lastQuery) {
+        firstResult.click();
+      } else {
+        runFieldSearch(name);
+      }
+      return;
+    }
+
+    if (event.key === 'Escape' && !field.results.hidden) {
+      event.stopPropagation();
+      hideFieldResults(name);
+      return;
+    }
+
+    if (event.key === 'ArrowDown' && !field.results.hidden) {
+      const firstResult = field.results.querySelector('.result-item');
+      if (firstResult) {
+        event.preventDefault();
+        firstResult.focus();
+      }
+    }
+  }
+
+  function syncRouteFieldsFromState() {
+    ['origin', 'destination'].forEach((name) => {
+      const field = fields[name];
+      const point = state.route[name];
+      hideFieldResults(name);
+      field.input.value = point ? point.label : '';
+      field.input.title = point && point.address ? point.address : '';
+      field.shell.classList.toggle('is-resolved', Boolean(point));
+      field.input.setAttribute('aria-invalid', 'false');
+    });
+    els.swapBtn.disabled = !state.route.origin && !state.route.destination;
+  }
+
+  function updateMobilePanelOffset() {
+    const isMobile = window.matchMedia('(max-width: 760px)').matches;
+    const trackingPanel = document.getElementById('tracking-panel');
+    let openPanel = null;
+    if (state.directionsOpen) openPanel = els.panel;
+    else if (trackingPanel && trackingPanel.classList.contains('is-open')) openPanel = trackingPanel;
+    const offset = isMobile && openPanel
+      ? Math.ceil(openPanel.getBoundingClientRect().height + 10)
+      : 0;
+    document.documentElement.style.setProperty('--mobile-panel-offset', `${offset}px`);
+  }
+
+  function setDirectionsOpen(open) {
+    state.directionsOpen = open;
+    els.panel.classList.toggle('is-open', open);
+    els.panel.setAttribute('aria-hidden', open ? 'false' : 'true');
+    if (open) {
+      els.panel.removeAttribute('inert');
+    } else {
+      els.panel.setAttribute('inert', '');
+    }
+    document.body.classList.toggle('directions-open', open);
+    els.directionsToggle.classList.toggle('is-active', open);
+    els.directionsToggle.setAttribute('aria-pressed', open ? 'true' : 'false');
+    els.directionsToggle.setAttribute('aria-label', open ? 'Close directions' : 'Open directions');
+    els.directionsToggle.title = open ? 'Close directions' : 'Directions';
+    updateMobilePanelOffset();
+  }
+
+  function openDirections(initial = {}) {
+    hideTopResults();
+    clearMode();
+    // Only one side panel is shown at a time; the live-bus panel steps aside.
+    if (window.WaypointTracking && typeof window.WaypointTracking.closePanel === 'function') {
+      window.WaypointTracking.closePanel();
+    }
+
+    state.route.origin = initial.origin ? { ...initial.origin } : null;
+    state.route.destination = initial.destination ? { ...initial.destination } : null;
+    state.route.data = null;
+    state.route.status = 'idle';
+    cancelRouteRequest();
+    clearRouteLine();
+    syncRouteFieldsFromState();
+    updateEndpointMarker('origin');
+    updateEndpointMarker('destination');
+
+    setDirectionsOpen(true);
+    onRoutePointsChanged();
+
+    const targetName = !state.route.origin ? 'origin' : !state.route.destination ? 'destination' : null;
+    if (targetName) {
+      window.setTimeout(() => {
+        if (state.directionsOpen) {
+          fields[targetName].input.focus({ preventScroll: true });
+        }
+      }, prefersReducedMotion ? 0 : 240);
+    }
+  }
+
+  function resetRouteState() {
+    state.route.origin = null;
+    state.route.destination = null;
+    state.route.data = null;
+    state.route.status = 'idle';
+    cancelRouteRequest();
+    clearRouteLine();
+    removeRouteMarkers();
+    syncRouteFieldsFromState();
+    renderRouteState();
+  }
+
+  function closeDirections() {
+    if (!state.directionsOpen) return;
+    if (state.mode === 'pick-origin' || state.mode === 'pick-destination') clearMode();
+    setDirectionsOpen(false);
+    resetRouteState();
+  }
+
+  function toggleDirections() {
+    if (state.directionsOpen) {
+      closeDirections();
+    } else {
+      openDirections();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Route calculation (OSRM) + summary
+     ------------------------------------------------------------------------ */
+
+  function iconMarkup(name, className = '') {
+    return `<svg class="icon${className ? ` ${className}` : ''}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+  }
+
+  function updateEndpointMarker(name) {
+    const point = state.route[name];
+    if (!point) {
+      if (routeMarkers[name]) {
+        layers.endpoints.removeLayer(routeMarkers[name]);
+        routeMarkers[name] = null;
+      }
+      return;
+    }
+
+    const latlng = [point.lat, point.lng];
+    if (!routeMarkers[name]) {
+      const isOrigin = name === 'origin';
+      routeMarkers[name] = L.marker(latlng, {
+        icon: createRouteMarkerIcon(isOrigin ? 'A' : 'B', isOrigin ? COLORS.origin : COLORS.destination),
+        interactive: false,
+        keyboard: false,
+        zIndexOffset: isOrigin ? 700 : 710
+      });
+      layers.endpoints.addLayer(routeMarkers[name]);
+    } else {
+      routeMarkers[name].setLatLng(latlng);
+    }
+  }
+
+  function removeRouteMarkers() {
+    ['origin', 'destination'].forEach((name) => {
+      if (routeMarkers[name]) {
+        layers.endpoints.removeLayer(routeMarkers[name]);
+        routeMarkers[name] = null;
+      }
+    });
+  }
+
+  function clearRouteLine() {
+    layers.routeLine.clearLayers();
+  }
+
+  function cancelRouteRequest() {
+    if (state.route.controller) {
+      state.route.controller.abort();
+      state.route.controller = null;
+    }
+    state.route.requestId += 1;
+  }
+
+  function onRoutePointsChanged() {
+    els.swapBtn.disabled = !state.route.origin && !state.route.destination;
+    updateEndpointMarker('origin');
+    updateEndpointMarker('destination');
+
+    if (state.route.origin && state.route.destination) {
+      calculateRoute();
+    } else {
+      cancelRouteRequest();
+      clearRouteLine();
+      state.route.status = 'idle';
+      state.route.data = null;
+      state.route.error = '';
+      renderRouteState();
+    }
+  }
+
+  function drawRouteLine(latlngs) {
+    clearRouteLine();
+    const casing = L.polyline(latlngs, {
+      color: '#ffffff',
+      weight: 9,
+      opacity: 0.96,
+      lineCap: 'round',
+      lineJoin: 'round',
+      interactive: false
+    });
+    const line = L.polyline(latlngs, {
+      color: '#2563eb',
+      weight: 5.5,
+      opacity: 1,
+      lineCap: 'round',
+      lineJoin: 'round',
+      interactive: false
+    });
+    layers.routeLine.addLayer(casing);
+    layers.routeLine.addLayer(line);
+  }
+
+  function fitRouteBounds(latlngs, origin, destination) {
+    const bounds = L.latLngBounds(latlngs);
+    bounds.extend([origin.lat, origin.lng]);
+    bounds.extend([destination.lat, destination.lng]);
+    if (!bounds.isValid()) return;
+
+    const size = map.getSize();
+    const isMobile = window.matchMedia('(max-width: 760px)').matches;
+    let topLeft;
+    let bottomRight;
+
+    if (isMobile) {
+      const panelHeight = els.panel.getBoundingClientRect().height;
+      topLeft = L.point(26, 96);
+      bottomRight = L.point(26, Math.ceil(panelHeight + 30));
+    } else {
+      const panelRight = els.panel.getBoundingClientRect().right;
+      topLeft = L.point(Math.ceil(panelRight + 34), 96);
+      bottomRight = L.point(54, 58);
+    }
+
+    bottomRight.y = Math.max(70, Math.min(bottomRight.y, size.y - topLeft.y - 110));
+    topLeft.x = Math.min(topLeft.x, Math.max(22, size.x - 190));
+
+    const options = {
+      paddingTopLeft: topLeft,
+      paddingBottomRight: bottomRight,
+      maxZoom: 16
+    };
+
+    if (prefersReducedMotion) {
+      map.fitBounds(bounds, { ...options, animate: false });
+    } else {
+      map.fitBounds(bounds, { ...options, animate: true, duration: 0.6 });
+    }
+  }
+
+  async function calculateRoute() {
+    const origin = state.route.origin;
+    const destination = state.route.destination;
+    if (!origin || !destination) return;
+
+    cancelRouteRequest();
+    const requestId = state.route.requestId;
+    const controller = new AbortController();
+    state.route.controller = controller;
+    state.route.status = 'loading';
+    state.route.data = null;
+    state.route.error = '';
+    clearRouteLine();
+    renderRouteState();
+
+    const straightDistance = L.latLng(origin.lat, origin.lng).distanceTo(L.latLng(destination.lat, destination.lng));
+    if (straightDistance < 8) {
+      state.route.controller = null;
+      state.route.status = 'error';
+      state.route.error = 'Your starting point and destination are basically the same place. Choose a different point.';
+      renderRouteState();
+      return;
+    }
+
+    const coordinates = `${origin.lng.toFixed(6)},${origin.lat.toFixed(6)};${destination.lng.toFixed(6)},${destination.lat.toFixed(6)}`;
+    const url = `${CONFIG.osrmUrl}/${coordinates}?overview=full&geometries=geojson&steps=false&alternatives=false`;
+
+    try {
+      let response;
+      try {
+        response = await fetch(url, {
+          signal: controller.signal,
+          headers: { Accept: 'application/json' }
+        });
+      } catch (error) {
+        if (error && error.name === 'AbortError') throw error;
+        throw Object.assign(new Error('Routing network failure'), {
+          userMessage: 'Could not reach the routing service. Check your internet connection and try again.'
+        });
+      }
+
+      let data = null;
+      try {
+        data = await response.json();
+      } catch (error) {
+        data = null;
+      }
+
+      if (!response.ok || !data || data.code !== 'Ok' || !Array.isArray(data.routes) || !data.routes.length) {
+        let message = 'No driving route could be found between these two points. Try a different starting point or destination.';
+        if (data && data.code === 'NoRoute') {
+          message = 'No drivable route connects these two points. Try a different starting point or destination.';
+        } else if (response.status === 429) {
+          message = 'The routing service is busy right now. Wait a moment and try again.';
+        } else if (!data || data.code !== 'NoRoute') {
+          message = 'The routing service is temporarily unavailable. Please try again in a moment.';
+        }
+        throw Object.assign(new Error(`Route request failed (${response.status})`), { userMessage: message });
+      }
+
+      const route = data.routes[0];
+      const distance = Number(route.distance);
+      const duration = Number(route.duration);
+      const rawCoordinates = route.geometry && Array.isArray(route.geometry.coordinates) ? route.geometry.coordinates : [];
+      const latlngs = rawCoordinates
+        .map((pair) => [Number(pair[1]), Number(pair[0])])
+        .filter((pair) => Number.isFinite(pair[0]) && Number.isFinite(pair[1]));
+
+      if (!latlngs.length || !Number.isFinite(distance) || !Number.isFinite(duration)) {
+        throw Object.assign(new Error('Incomplete route geometry'), {
+          userMessage: 'The routing service returned an incomplete route. Please try again.'
+        });
+      }
+
+      if (requestId !== state.route.requestId || state.route.controller !== controller) return;
+
+      state.route.controller = null;
+      state.route.status = 'success';
+      state.route.data = { distance, duration, latlngs };
+      drawRouteLine(latlngs);
+      fitRouteBounds(latlngs, origin, destination);
+      renderRouteState();
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+      if (requestId !== state.route.requestId || state.route.controller !== controller) return;
+      state.route.controller = null;
+      state.route.status = 'error';
+      state.route.data = null;
+      state.route.error = (error && error.userMessage) || 'The route could not be calculated. Please try again.';
+      clearRouteLine();
+      renderRouteState();
+    }
+  }
+
+  function renderRouteState() {
+    const route = state.route;
+
+    if (route.status === 'loading') {
+      els.routeState.innerHTML =
+        '<div class="route-card route-card--loading">' +
+        '<span class="spinner" aria-hidden="true"></span>' +
+        '<div><strong>Finding the best route…</strong><p>Calculating distance and driving time.</p></div>' +
+        '</div>';
+      return;
+    }
+
+    if (route.status === 'error') {
+      els.routeState.innerHTML =
+        '<div class="route-card route-card--error" role="alert">' +
+        `<span class="state-icon state-icon--error">${iconMarkup('alert')}</span>` +
+        '<div><strong>Route unavailable</strong>' +
+        `<p>${escapeHtml(route.error || 'The route could not be calculated. Please try again.')}</p>` +
+        `<button type="button" class="pill-button" data-route-action="retry">${iconMarkup('swap')}Try again</button>` +
+        '</div></div>';
+      return;
+    }
+
+    if (route.status === 'success' && route.data) {
+      const duration = formatDuration(route.data.duration);
+      const distance = formatDistance(route.data.distance);
+      els.routeState.innerHTML =
+        '<div class="route-summary">' +
+        '<div class="route-summary-top">' +
+        `<span class="mode-pill">${iconMarkup('car')}Driving</span>` +
+        '<button type="button" class="text-button" data-route-action="clear">Clear route</button>' +
+        '</div>' +
+        '<div class="route-stats">' +
+        `<div class="route-stat"><span class="stat-label">${iconMarkup('clock')}Est. time</span><strong>${escapeHtml(duration)}</strong></div>` +
+        `<div class="route-stat"><span class="stat-label">${iconMarkup('route')}Distance</span><strong>${escapeHtml(distance)}</strong></div>` +
+        '</div>' +
+        '<p class="route-note">Driving estimate from ' +
+        '<a href="https://project-osrm.org/" target="_blank" rel="noopener noreferrer">OSRM</a> using OpenStreetMap data. ' +
+        'Actual travel time varies with traffic and road conditions.</p>' +
+        '</div>';
+      return;
+    }
+
+    let title = 'Plan your route';
+    let text = 'Enter a starting point and destination to calculate distance and driving time.';
+    if (route.origin && !route.destination) {
+      title = 'Add a destination';
+      text = 'Now choose where you want to go to see the driving route.';
+    } else if (!route.origin && route.destination) {
+      title = 'Add a starting point';
+      text = 'Now choose where you want to start to see the driving route.';
+    }
+
+    els.routeState.innerHTML =
+      `<div class="route-empty">${iconMarkup('route')}` +
+      `<div><strong>${title}</strong><p>${text}</p></div></div>`;
+  }
+
+  function clearRoutePoints() {
+    state.route.origin = null;
+    state.route.destination = null;
+    state.route.data = null;
+    state.route.status = 'idle';
+    state.route.error = '';
+    cancelRouteRequest();
+    clearRouteLine();
+    removeRouteMarkers();
+    syncRouteFieldsFromState();
+    renderRouteState();
+    if (state.directionsOpen) fields.origin.input.focus({ preventScroll: true });
+  }
+
+  function swapRoutePoints() {
+    if (!state.route.origin && !state.route.destination) return;
+    const previousOrigin = state.route.origin;
+    state.route.origin = state.route.destination;
+    state.route.destination = previousOrigin;
+    syncRouteFieldsFromState();
+    onRoutePointsChanged();
+  }
+
+  function handleRouteStateClick(event) {
+    const button = event.target.closest('[data-route-action]');
+    if (!button) return;
+    const action = button.getAttribute('data-route-action');
+    if (action === 'retry') calculateRoute();
+    else if (action === 'clear') clearRoutePoints();
+  }
+
+  /* ------------------------------------------------------------------------
+     Result keyboard navigation + event wiring
+     ------------------------------------------------------------------------ */
+
+  function handleResultNavigation(event, container, input, onEscape) {
+    const items = Array.from(container.querySelectorAll('.result-item'));
+    if (!items.length) return;
+    const currentIndex = items.indexOf(document.activeElement);
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      items[(Math.max(currentIndex, -1) + 1) % items.length].focus();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (currentIndex <= 0) input.focus();
+      else items[currentIndex - 1].focus();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      onEscape();
+      input.focus();
+    }
+  }
+
+  function bindEvents() {
+    map.on('click', onMapClick);
+
+    // Top search
+    els.searchForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      runTopSearch();
+    });
+
+    els.searchInput.addEventListener('input', () => {
+      updateSearchClear();
+      if (!els.searchResults.hidden) hideTopResults();
+    });
+
+    els.searchInput.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowDown' && !els.searchResults.hidden) {
+        const firstResult = els.searchResults.querySelector('.result-item');
+        if (firstResult) {
+          event.preventDefault();
+          firstResult.focus();
+        }
+      } else if (event.key === 'Escape' && !els.searchResults.hidden) {
+        event.stopPropagation();
+        hideTopResults();
+      }
+    });
+
+    els.searchResults.addEventListener('keydown', (event) => {
+      handleResultNavigation(event, els.searchResults, els.searchInput, hideTopResults);
+    });
+
+    els.searchClear.addEventListener('click', () => {
+      hideTopResults();
+      els.searchInput.value = '';
+      updateSearchClear();
+      els.searchInput.focus();
+    });
+
+    // Basemap switcher
+    if (els.basemapSatellite) els.basemapSatellite.addEventListener('click', () => setBasemapMode('satellite'));
+    if (els.basemapStreet) els.basemapStreet.addEventListener('click', () => setBasemapMode('map'));
+
+    // Floating map controls
+    els.directionsToggle.addEventListener('click', toggleDirections);
+    els.locateBtn.addEventListener('click', locateUser);
+    els.pinBtn.addEventListener('click', () => setMode('pin'));
+    els.zoomIn.addEventListener('click', () => map.zoomIn());
+    els.zoomOut.addEventListener('click', () => map.zoomOut());
+    els.hintCancel.addEventListener('click', clearMode);
+
+    // Directions panel
+    els.directionsClose.addEventListener('click', closeDirections);
+    els.swapBtn.addEventListener('click', swapRoutePoints);
+    els.routeState.addEventListener('click', handleRouteStateClick);
+
+    Object.values(fields).forEach((field) => {
+      field.input.addEventListener('input', () => handleFieldInput(field.name));
+      field.input.addEventListener('keydown', (event) => handleFieldKeydown(field.name, event));
+      field.searchBtn.addEventListener('click', () => runFieldSearch(field.name));
+      field.pickBtn.addEventListener('click', () => setMode(`pick-${field.name}`));
+      field.results.addEventListener('keydown', (event) => {
+        handleResultNavigation(event, field.results, field.input, () => hideFieldResults(field.name));
+      });
+    });
+
+    // Global dismissal behaviour
+    els.toastClose.addEventListener('click', hideToast);
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      if (state.mode) {
+        clearMode();
+        return;
+      }
+      if (!els.searchResults.hidden) hideTopResults();
+    });
+
+    document.addEventListener('pointerdown', (event) => {
+      if (!els.searchWrap.contains(event.target)) hideTopResults();
+      Object.values(fields).forEach((field) => {
+        if (!field.group.contains(event.target)) hideFieldResults(field.name);
+      });
+    });
+
+    document.addEventListener('focusin', (event) => {
+      if (!els.searchWrap.contains(event.target) && !els.searchResults.hidden) hideTopResults();
+      Object.values(fields).forEach((field) => {
+        if (!field.group.contains(event.target) && !field.results.hidden) hideFieldResults(field.name);
+      });
+    });
+
+    window.addEventListener('resize', updateMobilePanelOffset);
+    if ('ResizeObserver' in window) {
+      const panelObserver = new ResizeObserver(updateMobilePanelOffset);
+      panelObserver.observe(els.panel);
+      const trackingPanel = document.getElementById('tracking-panel');
+      if (trackingPanel) panelObserver.observe(trackingPanel);
+    }
+  }
+
+  // Small bridge for js/tracking.js (live buses, driver dashboard, account chip).
+  window.WaypointMapBridge = {
+    map,
+    L,
+    layers,
+    openDirections,
+    closeDirections,
+    showToast,
+    hideToast,
+    clearMode,
+    hideTopResults,
+    prefersReducedMotion,
+    refreshPanelLayout: updateMobilePanelOffset
+  };
+
+  function init() {
+    bindEvents();
+    updateSearchClear();
+    syncRouteFieldsFromState();
+    renderRouteState();
+    updateMobilePanelOffset();
+    window.requestAnimationFrame(() => map.invalidateSize());
+  }
+
+  init();
+})();

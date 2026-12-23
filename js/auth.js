@@ -1,0 +1,399 @@
+/* ==========================================================================
+   Waypoint Maps — Login & Sign-up page logic
+   Works with js/backend.js against the bundled Node server or, when the API
+   is not reachable, the browser-local demo store.
+   ========================================================================== */
+
+(() => {
+  'use strict';
+
+  const Backend = window.WaypointBackend;
+  const page = document.body.dataset.authPage; // 'login' | 'signup'
+  const form = document.getElementById('auth-form');
+  if (!form) return;
+
+  const EMAIL_RE = /^[A-Za-z0-9._%+-]+@gmail\.com$/;
+  const PASSWORD_RE = /^(?=.*[A-Za-z])(?=.*\d).{8,128}$/;
+  const PLATE_RE = /^[A-Z0-9][A-Z0-9 -]{2,13}[A-Z0-9]$/;
+
+  const els = {
+    submit: document.getElementById('auth-submit'),
+    submitLabel: document.getElementById('auth-submit-label'),
+    formError: document.getElementById('form-error'),
+    formErrorText: document.getElementById('form-error-text'),
+    modeNote: document.getElementById('auth-mode-note'),
+    roleFieldset: document.getElementById('role-fieldset'),
+    roleError: document.getElementById('role-error'),
+    driverFields: document.getElementById('driver-fields'),
+    session: document.getElementById('auth-session'),
+    sessionAvatar: document.getElementById('auth-session-avatar'),
+    sessionName: document.getElementById('auth-session-name'),
+    sessionDetail: document.getElementById('auth-session-detail'),
+    sessionSignout: document.getElementById('auth-session-signout')
+  };
+
+  const fields = {};
+  ['name', 'email', 'password', 'plate'].forEach((name) => {
+    const input = document.getElementById(name);
+    if (!input) return;
+    fields[name] = {
+      input,
+      error: document.getElementById(`${name}-error`),
+      wrap: input.closest('.auth-field')
+    };
+  });
+
+  const roleInputs = Array.from(form.querySelectorAll('input[name="role"]'));
+  let busy = false;
+  let initialising = true;
+
+  /* ------------------------------------------------------------------------
+     Small helpers
+     ------------------------------------------------------------------------ */
+
+  function normalizeEmail(value) {
+    return String(value || '').trim().toLowerCase();
+  }
+
+  function normalizePlate(value) {
+    return String(value || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  }
+
+  function normalizeName(value) {
+    return String(value || '').trim().replace(/\s+/g, ' ');
+  }
+
+  function initialsOf(name, email) {
+    const source = String(name || email || 'Waypoint').trim();
+    const parts = source.split(/[\s._-]+/).filter(Boolean);
+    const letters = parts.slice(0, 2).map((part) => part[0]).join('');
+    return (letters || 'W').toUpperCase();
+  }
+
+  function roleLabel(role) {
+    return role === 'driver' ? 'Bus driver' : 'Passenger';
+  }
+
+  function selectedRole() {
+    const checked = roleInputs.find((input) => input.checked);
+    return checked ? checked.value : '';
+  }
+
+  function setFieldError(name, message) {
+    const field = fields[name];
+    if (!field) return;
+    const hasError = Boolean(message);
+    field.error.textContent = message || '';
+    field.error.hidden = !hasError;
+    field.wrap.classList.toggle('has-error', hasError);
+    field.input.setAttribute('aria-invalid', hasError ? 'true' : 'false');
+  }
+
+  function clearFieldError(name) {
+    if (fields[name]) setFieldError(name, '');
+  }
+
+  function setRoleError(message) {
+    const hasError = Boolean(message);
+    els.roleError.textContent = message || '';
+    els.roleError.hidden = !hasError;
+    if (els.roleFieldset) els.roleFieldset.classList.toggle('has-error', hasError);
+  }
+
+  function showFormError(message) {
+    els.formErrorText.textContent = message;
+    els.formError.hidden = false;
+  }
+
+  function hideFormError() {
+    els.formError.hidden = true;
+    els.formErrorText.textContent = '';
+  }
+
+  function setLoading(loading, label) {
+    els.submit.disabled = loading;
+    els.submit.classList.toggle('is-loading', loading);
+    els.submit.setAttribute('aria-busy', loading ? 'true' : 'false');
+    if (label) els.submitLabel.textContent = label;
+  }
+
+  function redirectToMap() {
+    window.location.href = 'index.html?welcome=1';
+  }
+
+  /* ------------------------------------------------------------------------
+     Password visibility + live error clearing
+     ------------------------------------------------------------------------ */
+
+  document.querySelectorAll('[data-password-toggle]').forEach((button) => {
+    const input = document.getElementById(button.getAttribute('data-password-toggle'));
+    if (!input) return;
+    const use = button.querySelector('use');
+    const update = () => {
+      const visible = input.type === 'text';
+      button.setAttribute('aria-pressed', visible ? 'true' : 'false');
+      button.setAttribute('aria-label', visible ? 'Hide password' : 'Show password');
+      button.title = visible ? 'Hide password' : 'Show password';
+      if (use) use.setAttribute('href', visible ? '#i-eye-off' : '#i-eye');
+    };
+    button.addEventListener('click', () => {
+      input.type = input.type === 'password' ? 'text' : 'password';
+      update();
+      input.focus({ preventScroll: true });
+    });
+    update();
+  });
+
+  Object.keys(fields).forEach((name) => {
+    fields[name].input.addEventListener('input', () => {
+      clearFieldError(name);
+      hideFormError();
+    });
+  });
+
+  roleInputs.forEach((input) => {
+    input.addEventListener('change', () => {
+      setRoleError('');
+      hideFormError();
+      const isDriver = selectedRole() === 'driver';
+      if (els.driverFields) {
+        const wasHidden = els.driverFields.hidden;
+        els.driverFields.hidden = !isDriver;
+        if (isDriver) {
+          fields.plate.input.required = true;
+          if (wasHidden && !initialising) fields.plate.input.focus({ preventScroll: true });
+        } else {
+          fields.plate.input.required = false;
+          clearFieldError('plate');
+        }
+      }
+    });
+  });
+
+  /* ------------------------------------------------------------------------
+     Validation
+     ------------------------------------------------------------------------ */
+
+  function validateLogin(values) {
+    let firstInvalid = null;
+    if (!values.email) {
+      setFieldError('email', 'Enter your Gmail address.');
+      firstInvalid = firstInvalid || 'email';
+    } else if (!EMAIL_RE.test(values.email)) {
+      setFieldError('email', 'Enter a valid Gmail address ending in @gmail.com.');
+      firstInvalid = firstInvalid || 'email';
+    }
+    if (!values.password) {
+      setFieldError('password', 'Enter your password.');
+      firstInvalid = firstInvalid || 'password';
+    }
+    if (firstInvalid) fields[firstInvalid].input.focus({ preventScroll: true });
+    return !firstInvalid;
+  }
+
+  function validateSignup(values) {
+    let firstInvalid = null;
+    const fail = (name, message) => {
+      setFieldError(name, message);
+      firstInvalid = firstInvalid || name;
+    };
+
+    if (!values.name) fail('name', 'Enter your full name.');
+    else if (values.name.length < 2 || values.name.length > 60) fail('name', 'Your name must be 2–60 characters long.');
+
+    if (!values.email) fail('email', 'Enter your Gmail address.');
+    else if (!EMAIL_RE.test(values.email)) fail('email', 'Enter a valid Gmail address ending in @gmail.com.');
+
+    if (!values.password) fail('password', 'Create a password.');
+    else if (!PASSWORD_RE.test(values.password)) {
+      fail('password', 'Password must be at least 8 characters and include a letter and a number.');
+    }
+
+    if (!values.role) {
+      setRoleError('Choose whether you are signing up as a passenger or a bus driver.');
+      firstInvalid = firstInvalid || 'role';
+    }
+
+    if (values.role === 'driver') {
+      if (!values.plate) fail('plate', 'Enter your bus plate number.');
+      else if (!PLATE_RE.test(values.plate) || (values.plate.match(/[A-Z0-9]/g) || []).length < 3) {
+        fail('plate', 'Enter a valid bus plate number (4–15 characters: letters, numbers, spaces or hyphens).');
+      }
+    }
+
+    if (firstInvalid === 'role') {
+      const firstRole = roleInputs[0];
+      if (firstRole) firstRole.focus({ preventScroll: true });
+    } else if (firstInvalid) {
+      fields[firstInvalid].input.focus({ preventScroll: true });
+    }
+    return !firstInvalid;
+  }
+
+  function collectValues() {
+    const values = {
+      email: normalizeEmail(fields.email.input.value),
+      password: fields.password.input.value,
+      role: selectedRole()
+    };
+    if (fields.name) values.name = normalizeName(fields.name.input.value);
+    if (fields.plate) values.plate = normalizePlate(fields.plate.input.value);
+    return values;
+  }
+
+  /* ------------------------------------------------------------------------
+     Submit
+     ------------------------------------------------------------------------ */
+
+  function applyServerError(error, values) {
+    const code = error && error.code;
+    const message = (error && error.message) || 'Something went wrong. Please try again.';
+
+    if (code === 'EMAIL_TAKEN') {
+      setFieldError('email', 'An account with this Gmail address already exists. Try signing in instead.');
+      fields.email.input.focus({ preventScroll: true });
+      return;
+    }
+    if (code === 'INVALID_EMAIL') {
+      setFieldError('email', message);
+      fields.email.input.focus({ preventScroll: true });
+      return;
+    }
+    if (code === 'INVALID_PLATE' || code === 'PLATE_TAKEN') {
+      if (fields.plate) {
+        setFieldError('plate', message);
+        fields.plate.input.focus({ preventScroll: true });
+      } else {
+        showFormError(message);
+      }
+      return;
+    }
+    if (code === 'INVALID_NAME' && fields.name) {
+      setFieldError('name', message);
+      fields.name.input.focus({ preventScroll: true });
+      return;
+    }
+    if (code === 'INVALID_ROLE') {
+      setRoleError(message);
+      return;
+    }
+    if (code === 'INVALID_PASSWORD' && page === 'signup') {
+      setFieldError('password', message);
+      fields.password.input.focus({ preventScroll: true });
+      return;
+    }
+    if (code === 'INVALID_CREDENTIALS') {
+      showFormError(message);
+      fields.password.input.focus({ preventScroll: true });
+      fields.password.input.select();
+      if (values) fields.password.input.value = '';
+      return;
+    }
+    showFormError(message);
+  }
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (busy) return;
+
+    hideFormError();
+    const values = collectValues();
+    const valid = page === 'login' ? validateLogin(values) : validateSignup(values);
+    if (!valid) return;
+
+    if (!Backend) {
+      showFormError('The account service could not be loaded. Reload the page and try again.');
+      return;
+    }
+
+    busy = true;
+    setLoading(true, page === 'login' ? 'Signing in…' : 'Creating account…');
+
+    try {
+      await Backend.init();
+      if (page === 'login') {
+        await Backend.login({ email: values.email, password: values.password });
+      } else {
+        await Backend.signup({
+          name: values.name,
+          email: values.email,
+          password: values.password,
+          role: values.role
+        });
+        if (values.role === 'driver') {
+          try {
+            await Backend.setBusPlate(values.plate);
+          } catch (plateError) {
+            try {
+              window.sessionStorage.setItem(
+                'waypoint.flash',
+                `Your account was created, but the bus plate number was not saved: ${plateError.message} Set it in your driver dashboard.`
+              );
+            } catch (storageError) {
+              // Ignore storage restrictions; the driver can still set the plate on the map.
+            }
+          }
+        }
+      }
+      redirectToMap();
+    } catch (error) {
+      applyServerError(error, values);
+      busy = false;
+      setLoading(false, page === 'login' ? 'Sign in' : 'Create account');
+    }
+  });
+
+  /* ------------------------------------------------------------------------
+     Existing session banner + backend mode note
+     ------------------------------------------------------------------------ */
+
+  async function refreshSessionBanner() {
+    if (!els.session || !Backend) return;
+    let user = null;
+    try {
+      user = await Backend.me();
+    } catch (error) {
+      user = null;
+    }
+    if (!user) {
+      els.session.hidden = true;
+      return;
+    }
+    els.session.hidden = false;
+    els.sessionAvatar.textContent = initialsOf(user.name, user.email);
+    els.sessionName.textContent = user.name || user.email;
+    const extra = user.role === 'driver' && user.busPlateNumber ? ` · Bus ${user.busPlateNumber}` : '';
+    els.sessionDetail.textContent = `${user.email} · ${roleLabel(user.role)}${extra}`;
+  }
+
+  if (els.sessionSignout) {
+    els.sessionSignout.addEventListener('click', async () => {
+      if (!Backend) return;
+      els.sessionSignout.disabled = true;
+      try {
+        await Backend.logout();
+      } catch (error) {
+        // The local session is still cleared below when the server is unreachable.
+      }
+      els.sessionSignout.disabled = false;
+      await refreshSessionBanner();
+    });
+  }
+
+  async function boot() {
+    if (!Backend) {
+      showFormError('The account service could not be loaded. Reload the page and try again.');
+      return;
+    }
+    try {
+      await Backend.init();
+    } catch (error) {
+      // Fall through: mode note stays hidden and requests will surface an error on submit.
+    }
+    if (Backend.getMode() === 'local' && els.modeNote) els.modeNote.hidden = false;
+    await refreshSessionBanner();
+    initialising = false;
+  }
+
+  boot();
+})();

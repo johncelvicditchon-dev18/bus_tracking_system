@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Sign in to Waypoint Maps with your Gmail address and password to track live buses or share your own bus trip.">
+  <title>Sign in — Waypoint Maps</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%232563eb'/%3E%3Cpath d='M32 53s17-14 17-28a17 17 0 1 0-34 0c0 14 17 28 17 28Z' fill='%23fff'/%3E%3Ccircle cx='32' cy='25' r='6' fill='%232563eb'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/auth.css">
+  <script src="js/backend.js" defer></script>
+  <script src="js/auth.js" defer></script>
+</head>
+<body class="auth-page" data-auth-page="login">
+  <svg class="icon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
+    <defs>
+      <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m3.5 7 8.5 6 8.5-6"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2.5"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.7 9.7 0 0 1 12 6c6 0 9.5 6 9.5 6a17.6 17.6 0 0 1-3.3 4"/><path d="M6.2 7.6C3.9 9.2 2.5 12 2.5 12S6 18 12 18c1.2 0 2.3-.2 3.3-.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></symbol>
+      <symbol id="i-bus" viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="15" rx="3"/><path d="M4.5 11h15"/><path d="M7.5 18.5V21M16.5 18.5V21"/><circle cx="8.5" cy="14.5" r=".9"/><circle cx="15.5" cy="14.5" r=".9"/><path d="M8 7.5h8"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5"/><path d="M12 17.2v.1"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.8v.1"/></symbol>
+      <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></symbol>
+      <symbol id="i-directions" viewBox="0 0 24 24"><path d="M5 20V11a4 4 0 0 1 4-4h10"/><path d="m15 3 4 4-4 4"/></symbol>
+      <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+      <symbol id="i-map" viewBox="0 0 24 24"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v6c0 4.4 3.1 7.9 7.5 9 4.4-1.1 7.5-4.6 7.5-9V6L12 3Z"/><path d="m9 12 2.2 2.2L15.2 10"/></symbol>
+    </defs>
+  </svg>
+
+  <main class="auth-shell">
+    <section class="auth-showcase" aria-label="About Waypoint Maps">
+      <div class="brand" aria-label="Waypoint Maps">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M12 21.2s6.6-5.4 6.6-10.8a6.6 6.6 0 1 0-13.2 0c0 5.4 6.6 10.8 6.6 10.8Z" fill="currentColor"/><circle cx="12" cy="10.2" r="2.5" fill="#1d55d8"/></svg>
+        </span>
+        <span class="brand-name">Waypoint</span>
+      </div>
+
+      <div class="auth-showcase-copy">
+        <p class="auth-showcase-kicker"><span class="live-dot" aria-hidden="true"></span> Live bus tracking · Tangub City</p>
+        <h2>Know where your bus is, <em>in real time.</em></h2>
+        <p>Sign in to follow running buses on the live map, or to put your own bus on the road for passengers to track.</p>
+        <ul class="auth-showcase-list">
+          <li><span class="feature-icon"><svg class="icon" aria-hidden="true"><use href="#i-locate"></use></svg></span> Live GPS positions on the satellite map</li>
+          <li><span class="feature-icon"><svg class="icon" aria-hidden="true"><use href="#i-directions"></use></svg></span> Search, pins and driving directions to any bus</li>
+          <li><span class="feature-icon"><svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg></span> Separate passenger and bus driver accounts</li>
+        </ul>
+      </div>
+
+      <div class="auth-route-art" aria-hidden="true">
+        <svg viewBox="0 0 520 200" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="authRouteGrad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stop-color="#60a5fa"/>
+              <stop offset="1" stop-color="#34d399"/>
+            </linearGradient>
+          </defs>
+          <g fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="1.5">
+            <path d="M-20 38H540"/><path d="M-20 112H540"/><path d="M-20 166H540"/>
+            <path d="M72-10V210"/><path d="M188-10V210"/><path d="M322-10V210"/><path d="M446-10V210"/>
+          </g>
+          <g fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="12" stroke-linecap="round">
+            <path d="M-12 136 C 78 136, 92 76, 176 76 S 268 132, 348 86 432 66, 540 72"/>
+          </g>
+          <path d="M-12 136 C 78 136, 92 76, 176 76 S 268 132, 348 86 432 66, 540 72" fill="none" stroke="url(#authRouteGrad)" stroke-width="4.5" stroke-linecap="round"/>
+          <circle cx="112" cy="119" r="7" fill="#0b1f4b" stroke="#ffffff" stroke-width="3"/>
+          <circle cx="446" cy="71" r="7" fill="#0b1f4b" stroke="#ffffff" stroke-width="3"/>
+        </svg>
+        <span class="route-art-bus">
+          <span class="route-art-bus-badge"><svg class="icon" aria-hidden="true"><use href="#i-bus"></use></svg></span>
+          ABC 1234
+        </span>
+      </div>
+
+      <div class="auth-showcase-footer">
+        <span><svg class="icon" aria-hidden="true"><use href="#i-map"></use></svg> Waypoint Maps</span>
+        <span>OpenStreetMap + live GPS</span>
+      </div>
+    </section>
+
+    <section class="auth-panel">
+      <div class="auth-card">
+        <a class="auth-mobile-brand" href="index.html" aria-label="Waypoint Maps home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" width="23" height="23"><path d="M12 21.2s6.6-5.4 6.6-10.8a6.6 6.6 0 1 0-13.2 0c0 5.4 6.6 10.8 6.6 10.8Z" fill="currentColor"/><circle cx="12" cy="10.2" r="2.5" fill="#1d55d8"/></svg>
+          </span>
+          Waypoint
+        </a>
+
+        <header class="auth-head">
+          <p class="auth-eyebrow">Welcome back</p>
+          <h1>Sign in to Waypoint</h1>
+          <p>Use the Gmail address and password you signed up with.</p>
+        </header>
+
+        <div id="auth-session" class="auth-session" hidden>
+          <span id="auth-session-avatar" class="auth-session-avatar" aria-hidden="true">W</span>
+          <span class="auth-session-text">
+            <strong id="auth-session-name">Signed in</strong>
+            <span id="auth-session-detail">Passenger</span>
+          </span>
+          <span class="auth-session-actions">
+            <a class="auth-session-action auth-session-action--primary" href="index.html">Open map</a>
+            <button type="button" id="auth-session-signout" class="auth-session-action auth-session-action--ghost">Sign out</button>
+          </span>
+        </div>
+
+        <form id="auth-form" class="auth-form" novalidate>
+          <div class="auth-field" data-field="email">
+            <label for="email">Gmail address</label>
+            <div class="auth-input-shell">
+              <svg class="icon" aria-hidden="true"><use href="#i-mail"></use></svg>
+              <input id="email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="you@gmail.com" maxlength="254" required aria-describedby="email-error">
+            </div>
+            <p id="email-error" class="auth-field-error" role="alert" hidden></p>
+          </div>
+
+          <div class="auth-field" data-field="password">
+            <div class="auth-field-label-row">
+              <label for="password">Password</label>
+              <span>Case-sensitive</span>
+            </div>
+            <div class="auth-input-shell">
+              <svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg>
+              <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Your password" maxlength="128" required aria-describedby="password-error">
+              <button type="button" class="password-toggle" data-password-toggle="password" aria-label="Show password" aria-pressed="false" title="Show password">
+                <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>
+              </button>
+            </div>
+            <p id="password-error" class="auth-field-error" role="alert" hidden></p>
+          </div>
+
+          <div id="form-error" class="auth-alert auth-alert--error" role="alert" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+            <span id="form-error-text"></span>
+          </div>
+
+          <button type="submit" id="auth-submit" class="auth-submit">
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="auth-submit-label">Sign in</span>
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+          </button>
+        </form>
+
+        <p class="auth-switch">New to Waypoint? <a href="signup.html">Create an account</a></p>
+
+        <p id="auth-mode-note" class="auth-mode-note" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+          <span>Demo mode: the tracking server is not running, so accounts are stored only in this browser.</span>
+        </p>
+      </div>
+
+      <a class="auth-back" href="index.html">
+        <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+        Back to the map
+      </a>
+    </section>
+  </main>
+</body>
+</html>
