@@ -50,7 +50,7 @@
       "name": "Sign in",
       "short_name": "Sign in",
       "description": "Sign in to Waypoint Maps",
-      "url": "./login.html",
+      "url": "./html/login.html",
       "icons": [
         {
           "src": "assets/icons/icon-192.png",
@@ -63,7 +63,7 @@
       "name": "Create account",
       "short_name": "Sign up",
       "description": "Create a passenger or bus driver account",
-      "url": "./signup.html",
+      "url": "./html/signup.html",
       "icons": [
         {
           "src": "assets/icons/icon-192.png",

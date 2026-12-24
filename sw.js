@@ -7,17 +7,17 @@
 'use strict';
 
 const CACHE_PREFIX = 'waypoint-pwa-';
-const CACHE_VERSION = 'v4';
+const CACHE_VERSION = 'v5';
 const STATIC_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}-static`;
 const PAGE_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}-pages`;
-const OFFLINE_URL = new URL('./offline.html', self.registration.scope).href;
+const OFFLINE_URL = new URL('./html/offline.html', self.registration.scope).href;
 
 const PRECACHE_URLS = [
   './',
   './index.html',
-  './login.html',
-  './signup.html',
-  './offline.html',
+  './html/login.html',
+  './html/signup.html',
+  './html/offline.html',
   './manifest.webmanifest',
   './assets/css/styles.css',
   './assets/css/auth.css',
@@ -73,8 +73,8 @@ self.addEventListener('activate', (event) => {
 
 function normalizePagePath(pathname) {
   if (pathname === '/' || pathname === '') return '/index.html';
-  if (pathname === '/login') return '/login.html';
-  if (pathname === '/signup') return '/signup.html';
+  if (pathname === '/login') return '/html/login.html';
+  if (pathname === '/signup') return '/html/signup.html';
   return pathname;
 }
 

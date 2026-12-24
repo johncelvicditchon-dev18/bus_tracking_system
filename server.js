@@ -580,8 +580,8 @@ function serveStatic(req, res, pathname) {
     return;
   }
   if (relative === '/' || relative === '') relative = '/index.html';
-  if (relative === '/login' || relative === '/login/') relative = '/login.html';
-  if (relative === '/signup' || relative === '/signup/') relative = '/signup.html';
+  if (relative === '/login' || relative === '/login/') relative = '/html/login.html';
+  if (relative === '/signup' || relative === '/signup/') relative = '/html/signup.html';
 
   const normalized = path.posix.normalize(relative);
   if (normalized.includes('\0') || normalized.startsWith('/.')) {
