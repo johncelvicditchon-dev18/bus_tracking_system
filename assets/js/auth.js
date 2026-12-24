@@ -14,7 +14,7 @@
   if (!form) return;
 
   const EMAIL_RE = /^[A-Za-z0-9._%+-]+@gmail\.com$/;
-  const PASSWORD_RE = /^(?=.*[A-Za-z])(?=.*\d).{8,128}$/;
+  const PASSWORD_RE = /^.{7}$/;
   const PLATE_RE = /^[A-Z0-9][A-Z0-9 -]{2,13}[A-Z0-9]$/;
 
   const els = {
@@ -197,7 +197,7 @@
   }
 
   function redirectToMap() {
-    window.location.href = 'index.html?welcome=1';
+    window.location.href = '../index.html?welcome=1';
   }
 
   /* ------------------------------------------------------------------------

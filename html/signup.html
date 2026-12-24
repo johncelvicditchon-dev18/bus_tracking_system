@@ -11,22 +11,22 @@
   <meta name="apple-mobile-web-app-title" content="Waypoint">
   <meta name="description" content="Create a Waypoint Maps account with Gmail. Sign up as a passenger to track live buses, or as a bus driver to share your bus plate number and live location.">
   <title>Create account — Waypoint Maps</title>
-  <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32x32.png">
-  <link rel="icon" type="image/png" sizes="16x16" href="assets/icons/favicon-16x16.png">
-  <link rel="icon" type="image/svg+xml" href="assets/icons/icon.svg">
-  <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png">
+  <link rel="manifest" href="../manifest.webmanifest">
+  <link rel="icon" href="../favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="../assets/icons/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="../assets/icons/favicon-16x16.png">
+  <link rel="icon" type="image/svg+xml" href="../assets/icons/icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="../assets/icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="../assets/icons/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/styles.css">
-  <link rel="stylesheet" href="assets/css/auth.css">
-  <script src="assets/js/firebase-config.js" defer></script>
-  <script src="assets/js/backend.js" defer></script>
-  <script src="assets/js/auth.js" defer></script>
-  <script src="assets/js/pwa.js" defer></script>
+  <link rel="stylesheet" href="../assets/css/styles.css">
+  <link rel="stylesheet" href="../assets/css/auth.css">
+  <script src="../assets/js/firebase-config.js" defer></script>
+  <script src="../assets/js/backend.js" defer></script>
+  <script src="../assets/js/auth.js" defer></script>
+  <script src="../assets/js/pwa.js" defer></script>
 </head>
 <body class="auth-page" data-auth-page="signup">
   <svg class="icon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
@@ -52,7 +52,7 @@
   <main class="auth-shell">
     <section class="auth-showcase" aria-label="About Waypoint Maps">
       <div class="brand" aria-label="Waypoint Maps">
-        <img class="brand-mark" src="assets/icons/icon.svg" alt="" width="36" height="36">
+        <img class="brand-mark" src="../assets/icons/icon.svg" alt="" width="36" height="36">
         <span class="brand-name">Waypoint</span>
       </div>
 
@@ -100,8 +100,8 @@
 
     <section class="auth-panel">
       <div class="auth-card">
-        <a class="auth-mobile-brand" href="index.html" aria-label="Waypoint Maps home">
-          <img class="brand-mark" src="assets/icons/icon.svg" alt="" width="36" height="36">
+        <a class="auth-mobile-brand" href="../index.html" aria-label="Waypoint Maps home">
+          <img class="brand-mark" src="../assets/icons/icon.svg" alt="" width="36" height="36">
           Waypoint
         </a>
 
@@ -118,7 +118,7 @@
             <span id="auth-session-detail">Passenger</span>
           </span>
           <span class="auth-session-actions">
-            <a class="auth-session-action auth-session-action--primary" href="index.html">Open map</a>
+            <a class="auth-session-action auth-session-action--primary" href="../index.html">Open map</a>
             <button type="button" id="auth-session-signout" class="auth-session-action auth-session-action--ghost">Sign out</button>
           </span>
         </div>
@@ -152,12 +152,12 @@
             </div>
             <div class="auth-input-shell">
               <svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg>
-              <input id="password" name="password" type="password" autocomplete="new-password" placeholder="Letter and number" maxlength="128" required aria-describedby="password-hint password-error">
+              <input id="password" name="password" type="password" autocomplete="new-password" placeholder="7 characters" maxlength="7" required aria-describedby="password-hint password-error">
               <button type="button" class="password-toggle" data-password-toggle="password" aria-label="Show password" aria-pressed="false" title="Show password">
                 <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>
               </button>
             </div>
-            <p id="password-hint" class="auth-field-hint">At least 8 characters, including a letter and a number.</p>
+            <p id="password-hint" class="auth-field-hint">Exactly 7 characters.</p>
             <p id="password-error" class="auth-field-error" role="alert" hidden></p>
           </div>
 
@@ -249,7 +249,7 @@
         </p>
       </div>
 
-      <a class="auth-back" href="index.html">
+      <a class="auth-back" href="../index.html">
         <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
         Back to the map
       </a>

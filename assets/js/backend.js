@@ -62,9 +62,7 @@
   function validatePassword(value, { strict = true } = {}) {
     const password = String(value || '');
     if (!password) throw makeError('Enter your password.', 400, 'INVALID_PASSWORD');
-    if (strict && !PASSWORD_RE.test(password)) {
-      throw makeError('Password must be at least 8 characters and include a letter and a number.', 400, 'INVALID_PASSWORD');
-    }
+    if (!/^.{7}$/.test(password)) throw makeError('Password must be exactly 7 characters.', 400, 'INVALID_PASSWORD');
     return password;
   }
 
