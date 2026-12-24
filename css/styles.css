@@ -278,6 +278,28 @@ a {
   place-items: center;
 }
 
+/* Permanent "YOU ARE HERE!" tooltip (separate from the click popup) */
+.leaflet-tooltip.user-location-tooltip {
+  padding: 4px 9px 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.97);
+  border: 1px solid rgba(37, 99, 235, 0.24);
+  color: #1d4ed8;
+  font-family: var(--font);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 4px 11px rgba(15, 23, 42, 0.22);
+  pointer-events: none;
+}
+
+.leaflet-tooltip-top.user-location-tooltip::before {
+  border-top-color: rgba(255, 255, 255, 0.97);
+  filter: drop-shadow(0 2px 1px rgba(15, 23, 42, 0.12));
+}
+
 .user-location-body {
   position: relative;
   z-index: 2;

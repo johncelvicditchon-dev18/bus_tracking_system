@@ -1870,7 +1870,7 @@
         '</div>',
       iconSize: [34, 34],
       iconAnchor: [17, 17],
-      popupAnchor: [0, -20]
+      popupAnchor: [0, -56]
     });
   }
 
@@ -2208,6 +2208,16 @@
       } else {
         state.userAccuracy.setLatLng(latlng).setRadius(accuracy);
       }
+    }
+
+    if (!state.userMarker.getTooltip()) {
+      state.userMarker.bindTooltip('YOU ARE HERE!', {
+        permanent: true,
+        direction: 'top',
+        offset: [0, -17],
+        className: 'user-location-tooltip',
+        opacity: 1
+      });
     }
 
     attachPopup(state.userMarker, buildUserPopup(latlng, accuracy));
