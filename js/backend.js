@@ -1,9 +1,10 @@
 /* ==========================================================================
    Waypoint backend adapter
    1. Firebase mode (default when js/firebase-config.js has a project config):
-      Firebase Authentication handles login/signup/logout and Firebase
-      Realtime Database stores user profiles + live bus coordinates (lat/lng)
-      that passengers receive in real time.
+      Firebase Authentication handles login/signup/logout, Cloud Firestore
+      stores organized profile, driver and plate documents, and Firebase
+      Realtime Database stores live driver coordinates (lat/lng) and travel
+      status for instant passenger updates.
    2. Server mode: the bundled Node API (server.js) when it is reachable.
    3. Local mode: a browser-local store (localStorage + BroadcastChannel) so
       the static page still works on any file server or when opened via file://.
@@ -110,16 +111,21 @@
   }
 
   /* ------------------------------------------------------------------------
-     Firebase mode (Firebase Authentication + Realtime Database)
+     Firebase mode (Authentication + Cloud Firestore + Realtime Database)
 
-     Database layout:
-       users/{uid}    = { name, email, role, busPlateNumber, travelActive, createdAt }
-       plates/{plate} = uid                (reserves a Bus Plate ID for one driver)
-       drivers/{uid}  = { id, driverName, plateNumber, travelActive, lat, lng,
-                          accuracy, speed, heading, startedAt, updatedAt }
-     `drivers/{uid}` is the public-facing record passengers read: it holds the
-     driver's ON TRAVEL / OFF TRAVEL status and, while travelling, the bus
-     coordinates (lat = latitude, lng = longitude).
+     Cloud Firestore documents (durable, organized records):
+       users/{uid}     = { uid, name, email, role, busPlateNumber, travelActive,
+                           provider?, createdAt, updatedAt }
+       plates/{plate}  = { plate, uid, updatedAt }  (unique Bus Plate reservation)
+       drivers/{uid}   = { id, driverName, plateNumber, travelActive, createdAt,
+                           startedAt?, updatedAt }   (public driver directory)
+
+     Realtime Database JSON (fast live updates + onDisconnect):
+       liveDrivers/{uid} = { id, driverName, plateNumber, travelActive,
+                             lat, lng, accuracy?, speed?, heading?,
+                             startedAt?, updatedAt }
+     Firestore stores the stable profile/directory documents; Realtime Database
+     stores the high-frequency live GPS JSON that passengers listen to.
      Passwords are handled by Firebase Authentication and never stored here.
      ------------------------------------------------------------------------ */
 
@@ -156,7 +162,7 @@
 
     if (bare === 'permission-denied' || /PERMISSION_DENIED/i.test(message)) {
       return makeError(
-        'Firebase Realtime Database rules blocked this action. Publish the rules from database.rules.json in the Firebase console and try again.',
+        'Firebase security rules blocked this action. Publish firestore.rules and database.rules.json in the Firebase console and try again.',
         403,
         'PERMISSION_DENIED'
       );
@@ -206,13 +212,106 @@
     }
   }
 
+  function firestoreDoc(instance, ...segments) {
+    return instance.fsMod.doc(instance.fs, ...segments);
+  }
+
+  function firestoreDriversObject(snapshot) {
+    const drivers = {};
+    try {
+      snapshot.forEach((docSnap) => {
+        drivers[docSnap.id] = docSnap.data() || {};
+      });
+    } catch (error) {
+      // ignore malformed snapshots
+    }
+    return drivers;
+  }
+
   async function reserveFirebasePlate(instance, plate, uid) {
-    const { ref, runTransaction } = instance.dbMod;
-    const result = await runTransaction(ref(instance.db, `plates/${plate}`), (current) => {
-      if (current === null || current === undefined || current === uid) return uid;
-      return undefined;
+    const now = fbNow();
+    const plateRef = firestoreDoc(instance, 'plates', plate);
+    return instance.fsMod.runTransaction(instance.fs, async (transaction) => {
+      const snapshot = await transaction.get(plateRef);
+      if (snapshot.exists()) {
+        const owner = snapshot.data() && snapshot.data().uid;
+        if (owner !== uid) return false;
+      }
+      transaction.set(plateRef, { plate, uid, updatedAt: now });
+      return true;
     });
-    return Boolean(result && result.committed && result.snapshot.val() === uid);
+  }
+
+  async function releaseFirebasePlate(instance, plate, uid) {
+    if (!plate) return;
+    try {
+      const plateRef = firestoreDoc(instance, 'plates', plate);
+      const snapshot = await instance.fsMod.getDoc(plateRef);
+      if (snapshot.exists() && snapshot.data() && snapshot.data().uid === uid) {
+        await instance.fsMod.deleteDoc(plateRef);
+      }
+    } catch (error) {
+      // Best effort cleanup only.
+    }
+  }
+
+  async function readLegacyRealtimeProfile(instance, uid) {
+    try {
+      const snapshot = await instance.dbMod.get(instance.dbMod.ref(instance.db, `users/${uid}`));
+      const data = snapshot.val();
+      return data && typeof data === 'object' ? data : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  async function migrateLegacyProfile(instance, user, data) {
+    const now = fbNow();
+    const profile = profileFrom(user, data);
+    const record = {
+      uid: user.uid,
+      name: profile.name,
+      email: profile.email,
+      role: profile.role,
+      busPlateNumber: profile.busPlateNumber || null,
+      travelActive: profile.travelActive,
+      provider: String((data && data.provider) || 'password'),
+      createdAt: Number(data && data.createdAt) || now,
+      updatedAt: now
+    };
+    await instance.fsMod.setDoc(firestoreDoc(instance, 'users', user.uid), record, { merge: true });
+    if (profile.role === 'driver') {
+      let live = null;
+      try {
+        const snapshot = await instance.dbMod.get(instance.dbMod.ref(instance.db, `drivers/${user.uid}`));
+        live = snapshot.val();
+      } catch (error) {
+        live = null;
+      }
+      const plate = profile.busPlateNumber || (live && live.plateNumber) || null;
+      if (plate) {
+        try {
+          await instance.fsMod.runTransaction(instance.fs, async (transaction) => {
+            const plateRef = firestoreDoc(instance, 'plates', plate);
+            const plateSnapshot = await transaction.get(plateRef);
+            if (!plateSnapshot.exists() || (plateSnapshot.data() && plateSnapshot.data().uid === user.uid)) {
+              transaction.set(plateRef, { plate, uid: user.uid, updatedAt: now });
+            }
+            transaction.set(firestoreDoc(instance, 'drivers', user.uid), {
+              id: user.uid,
+              driverName: profile.name,
+              plateNumber: plate,
+              travelActive: Boolean(live && live.travelActive === true && profile.travelActive),
+              createdAt: record.createdAt,
+              updatedAt: Number(live && live.updatedAt) || now
+            }, { merge: true });
+          });
+        } catch (error) {
+          // Migration is best-effort; the profile still works.
+        }
+      }
+    }
+    return profile;
   }
 
   async function loadFirebase() {
@@ -221,14 +320,16 @@
       fbReady = (async () => {
         const config = firebaseConfig();
         if (!config) throw makeError('Firebase is not configured.', 0, 'NOT_CONFIGURED');
-        const [appMod, authMod, dbMod] = await Promise.all([
+        const [appMod, authMod, dbMod, fsMod] = await Promise.all([
           import(`${FIREBASE_CDN}/firebase-app.js`),
           import(`${FIREBASE_CDN}/firebase-auth.js`),
-          import(`${FIREBASE_CDN}/firebase-database.js`)
+          import(`${FIREBASE_CDN}/firebase-database.js`),
+          import(`${FIREBASE_CDN}/firebase-firestore.js`)
         ]);
         const app = appMod.initializeApp(config);
         const auth = authMod.getAuth(app);
         const db = dbMod.getDatabase(app);
+        const fs = fsMod.getFirestore(app);
         if (typeof auth.authStateReady === 'function') await auth.authStateReady();
         try {
           dbMod.onValue(
@@ -244,7 +345,7 @@
         } catch (error) {
           fbServerOffset = 0;
         }
-        fb = { app, auth, db, appMod, authMod, dbMod };
+        fb = { app, auth, db, fs, appMod, authMod, dbMod, fsMod };
         return fb;
       })();
       fbReady.catch(() => {});
@@ -266,10 +367,15 @@
   }
 
   async function readProfile(instance, user) {
-    const snapshot = await instance.dbMod.get(instance.dbMod.ref(instance.db, `users/${user.uid}`));
-    const data = snapshot.val();
-    if (!data || typeof data !== 'object') return null;
-    return profileFrom(user, data);
+    const snapshot = await instance.fsMod.getDoc(firestoreDoc(instance, 'users', user.uid));
+    if (snapshot.exists()) {
+      const data = snapshot.data();
+      if (data && typeof data === 'object') return profileFrom(user, data);
+    }
+    // Migrate profiles created by the earlier Realtime Database-only version.
+    const legacy = await readLegacyRealtimeProfile(instance, user.uid);
+    if (!legacy) return null;
+    return migrateLegacyProfile(instance, user, legacy);
   }
 
   async function ensureProfile(instance, user) {
@@ -278,22 +384,26 @@
       fbTravel = { uid: user.uid, active: existing.travelActive };
       return existing;
     }
-    // Firebase Auth user without a database profile (for example an account
-    // created by hand in the Firebase console): create a passenger profile.
+    // Firebase Auth user without a Firestore profile (for example an account
+    // created by hand in the Firebase console): create a passenger document.
+    const now = fbNow();
     const email = normalizeEmail(user.email || '');
     const rawName = String(user.displayName || (email ? email.split('@')[0] : 'Passenger')).trim().replace(/\s+/g, ' ');
     const name = rawName.length >= 2 ? rawName.slice(0, 60) : 'Passenger';
-    const profile = {
+    const record = {
+      uid: user.uid,
       name,
       email,
       role: 'passenger',
       busPlateNumber: null,
       travelActive: false,
-      createdAt: fbNow()
+      provider: 'password',
+      createdAt: now,
+      updatedAt: now
     };
-    await instance.dbMod.set(instance.dbMod.ref(instance.db, `users/${user.uid}`), profile);
+    await instance.fsMod.setDoc(firestoreDoc(instance, 'users', user.uid), record);
     fbTravel = { uid: user.uid, active: false };
-    return profileFrom(user, profile);
+    return profileFrom(user, record);
   }
 
   function requireFirebaseUser(instance) {
@@ -304,7 +414,7 @@
 
   function setOnDisconnect(instance, uid, register) {
     const { ref, onDisconnect } = instance.dbMod;
-    [`drivers/${uid}/travelActive`, `users/${uid}/travelActive`].forEach((path) => {
+    [`liveDrivers/${uid}/travelActive`, `users/${uid}/travelActive`].forEach((path) => {
       try {
         const handler = onDisconnect(ref(instance.db, path));
         const result = register ? handler.set(false) : handler.cancel();
@@ -317,53 +427,96 @@
     else if (fbOnDisconnectUid === uid) fbOnDisconnectUid = null;
   }
 
-  function activeBusesFromDrivers(value, now) {
-    if (!value || typeof value !== 'object') return [];
-    return Object.values(value)
-      .filter((driver) => driver && typeof driver === 'object' && driver.travelActive === true)
-      .map((driver) => ({
-        id: String(driver.id || ''),
-        driverName: String(driver.driverName || driver.name || 'Unknown driver'),
-        plateNumber: String(driver.plateNumber || 'Bus'),
-        lat: toNumberOrNull(driver.lat),
-        lng: toNumberOrNull(driver.lng),
-        accuracy: toNumberOrNull(driver.accuracy),
-        speed: toNumberOrNull(driver.speed),
-        heading: toNumberOrNull(driver.heading),
-        updatedAt: Number(driver.updatedAt) || 0,
-        startedAt: Number(driver.startedAt) || Number(driver.updatedAt) || 0,
-        active: true
-      }))
-      .filter((bus) => bus.id && bus.updatedAt > 0 && now - bus.updatedAt <= BUS_STALE_MS)
-      .sort((a, b) => b.updatedAt - a.updatedAt);
+  function normalizeDriverRecord(key, data) {
+    if (!data || typeof data !== 'object') return null;
+    const id = String(data.id || key || '').trim();
+    if (!id) return null;
+    return {
+      id,
+      driverName: String(data.driverName || data.name || 'Unknown driver'),
+      plateNumber: String(data.plateNumber || '').trim(),
+      travelActive: data.travelActive === true,
+      hasTravelFlag: typeof data.travelActive === 'boolean',
+      updatedAt: Number(data.updatedAt) || 0,
+      startedAt: Number(data.startedAt) || 0,
+      lat: toNumberOrNull(data.lat),
+      lng: toNumberOrNull(data.lng),
+      accuracy: toNumberOrNull(data.accuracy),
+      speed: toNumberOrNull(data.speed),
+      heading: toNumberOrNull(data.heading)
+    };
   }
 
-  function driversFromSnapshot(value, now) {
-    if (!value || typeof value !== 'object') return [];
-    return Object.values(value)
-      .filter((driver) => driver && typeof driver === 'object' && driver.id && driver.plateNumber)
-      .map((driver) => {
-        const updatedAt = Number(driver.updatedAt) || 0;
-        return {
-          id: String(driver.id),
-          driverName: String(driver.driverName || driver.name || 'Unknown driver'),
-          plateNumber: String(driver.plateNumber),
-          // A driver is ON TRAVEL only while the toggle is on and the last
-          // update is fresh; otherwise they are shown as OFF TRAVEL.
-          travelActive: driver.travelActive === true && updatedAt > 0 && now - updatedAt <= BUS_STALE_MS,
-          updatedAt,
-          lat: toNumberOrNull(driver.lat),
-          lng: toNumberOrNull(driver.lng),
-          accuracy: toNumberOrNull(driver.accuracy),
-          speed: toNumberOrNull(driver.speed),
-          heading: toNumberOrNull(driver.heading)
-        };
-      })
-      .sort((a, b) => {
-        if (a.travelActive !== b.travelActive) return a.travelActive ? -1 : 1;
-        if (b.updatedAt !== a.updatedAt) return b.updatedAt - a.updatedAt;
-        return a.plateNumber.localeCompare(b.plateNumber);
+  function indexDriverRecords(value, target) {
+    if (!value || typeof value !== 'object') return target;
+    Object.keys(value).forEach((key) => {
+      const record = normalizeDriverRecord(key, value[key]);
+      if (record) target.set(record.id, record);
+    });
+    return target;
+  }
+
+  // Firestore holds the durable driver directory; Realtime Database holds the
+  // fast-changing live GPS JSON. Merge both so passengers see up-to-date status.
+  function mergeDrivers(fsValue, liveValue, legacyValue, now) {
+    const directory = new Map();
+    indexDriverRecords(legacyValue, directory);
+    indexDriverRecords(fsValue, directory);
+    const live = indexDriverRecords(liveValue, new Map());
+    const ids = new Set([...directory.keys(), ...live.keys()]);
+    const list = [];
+    ids.forEach((id) => {
+      const dir = directory.get(id) || null;
+      const liveRec = live.get(id) || null;
+      const plateNumber = (dir && dir.plateNumber) || (liveRec && liveRec.plateNumber) || '';
+      if (!plateNumber) return;
+      const updatedAt = Math.max(dir ? dir.updatedAt : 0, liveRec ? liveRec.updatedAt : 0);
+      const dirActive = Boolean(dir && dir.travelActive);
+      const liveActive = liveRec ? liveRec.travelActive === true : false;
+      // An explicit `travelActive: false` in Realtime Database (for example
+      // written by onDisconnect) immediately switches the driver OFF TRAVEL.
+      const travelActive = liveRec && liveRec.hasTravelFlag && !liveActive
+        ? false
+        : (dirActive || liveActive);
+      const fresh = updatedAt > 0 && now - updatedAt <= BUS_STALE_MS;
+      list.push({
+        id,
+        driverName: (dir && dir.driverName) || (liveRec && liveRec.driverName) || 'Unknown driver',
+        plateNumber,
+        travelActive: travelActive && fresh,
+        updatedAt,
+        startedAt: (liveRec && liveRec.startedAt) || (dir && dir.startedAt) || updatedAt,
+        lat: liveRec && liveRec.lat !== null ? liveRec.lat : (dir ? dir.lat : null),
+        lng: liveRec && liveRec.lng !== null ? liveRec.lng : (dir ? dir.lng : null),
+        accuracy: liveRec && liveRec.accuracy !== null ? liveRec.accuracy : (dir ? dir.accuracy : null),
+        speed: liveRec && liveRec.speed !== null ? liveRec.speed : (dir ? dir.speed : null),
+        heading: liveRec && liveRec.heading !== null ? liveRec.heading : (dir ? dir.heading : null)
       });
+    });
+    return list.sort((a, b) => {
+      if (a.travelActive !== b.travelActive) return a.travelActive ? -1 : 1;
+      if (b.updatedAt !== a.updatedAt) return b.updatedAt - a.updatedAt;
+      return a.plateNumber.localeCompare(b.plateNumber);
+    });
+  }
+
+  function activeBusesFromDrivers(drivers) {
+    return (Array.isArray(drivers) ? drivers : [])
+      .filter((driver) => driver && driver.travelActive === true && driver.id)
+      .map((driver) => ({
+        id: driver.id,
+        driverName: driver.driverName,
+        plateNumber: driver.plateNumber,
+        lat: driver.lat,
+        lng: driver.lng,
+        accuracy: driver.accuracy,
+        speed: driver.speed,
+        heading: driver.heading,
+        updatedAt: driver.updatedAt,
+        startedAt: driver.startedAt || driver.updatedAt,
+        active: true
+      }))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
   const firebase = {
@@ -412,13 +565,16 @@
         }
       }
 
-      const profile = {
+      const profileRecord = {
+        uid: user.uid,
         name,
         email,
         role,
         busPlateNumber: plate || null,
         travelActive: false,
-        createdAt: now
+        provider: 'password',
+        createdAt: now,
+        updatedAt: now
       };
       try {
         try {
@@ -426,34 +582,39 @@
         } catch (profileError) {
           // Display name is optional; users/{uid} is the source of truth.
         }
-        const updates = {};
-        updates[`users/${user.uid}`] = profile;
+        await instance.fsMod.setDoc(firestoreDoc(instance, 'users', user.uid), profileRecord);
         if (isDriver) {
-          // The public driver record lets passengers see the driver and their
-          // OFF TRAVEL / ON TRAVEL status as soon as the account exists.
-          updates[`drivers/${user.uid}`] = {
+          // The public Firestore driver document lets passengers see the
+          // driver and their OFF TRAVEL / ON TRAVEL status immediately.
+          await instance.fsMod.setDoc(firestoreDoc(instance, 'drivers', user.uid), {
             id: user.uid,
             driverName: name,
             plateNumber: plate,
             travelActive: false,
+            createdAt: now,
             updatedAt: now
-          };
+          });
         }
-        await instance.dbMod.update(instance.dbMod.ref(instance.db), updates);
       } catch (error) {
         // Never leave a half-created account behind if the profile failed.
         if (isDriver) {
+          await releaseFirebasePlate(instance, plate, user.uid);
           try {
-            await instance.dbMod.remove(instance.dbMod.ref(instance.db, `plates/${plate}`));
+            await instance.fsMod.deleteDoc(firestoreDoc(instance, 'drivers', user.uid));
           } catch (cleanupError) {
             // ignore
           }
+        }
+        try {
+          await instance.fsMod.deleteDoc(firestoreDoc(instance, 'users', user.uid));
+        } catch (cleanupError) {
+          // ignore
         }
         await cleanupAuthUser(instance, user);
         throw firebaseError(error);
       }
       fbTravel = { uid: user.uid, active: false };
-      return profileFrom(user, profile);
+      return profileFrom(user, profileRecord);
     },
 
     async signInWithGoogle() {
@@ -515,23 +676,26 @@
       // email/password and their Bus Plate ID Number.
       const rawName = String(user.displayName || email.split('@')[0]).trim().replace(/\s+/g, ' ');
       const name = rawName.length >= 2 ? rawName.slice(0, 60) : 'Passenger';
-      const profile = {
+      const now = fbNow();
+      const profileRecord = {
+        uid: user.uid,
         name,
         email,
         role: 'passenger',
         busPlateNumber: null,
         travelActive: false,
         provider: 'google.com',
-        createdAt: fbNow()
+        createdAt: now,
+        updatedAt: now
       };
       try {
-        await instance.dbMod.set(instance.dbMod.ref(instance.db, `users/${user.uid}`), profile);
+        await instance.fsMod.setDoc(firestoreDoc(instance, 'users', user.uid), profileRecord);
       } catch (error) {
         await abandon();
         throw firebaseError(error, null, 'google');
       }
       fbTravel = { uid: user.uid, active: false };
-      return profileFrom(user, profile);
+      return profileFrom(user, profileRecord);
     },
 
     async login(payload) {
@@ -568,11 +732,20 @@
             const profile = await readProfile(instance, user);
             if (profile && profile.role === 'driver' && profile.travelActive) {
               const now = fbNow();
-              const updates = {};
-              updates[`drivers/${user.uid}/travelActive`] = false;
-              updates[`drivers/${user.uid}/updatedAt`] = now;
-              updates[`users/${user.uid}/travelActive`] = false;
-              await instance.dbMod.update(instance.dbMod.ref(instance.db), updates);
+              await Promise.allSettled([
+                instance.fsMod.setDoc(firestoreDoc(instance, 'users', user.uid), {
+                  travelActive: false,
+                  updatedAt: now
+                }, { merge: true }),
+                instance.fsMod.setDoc(firestoreDoc(instance, 'drivers', user.uid), {
+                  travelActive: false,
+                  updatedAt: now
+                }, { merge: true }),
+                instance.dbMod.update(instance.dbMod.ref(instance.db, `liveDrivers/${user.uid}`), {
+                  travelActive: false,
+                  updatedAt: now
+                })
+              ]);
             }
           } catch (error) {
             // Signing out still succeeds; passengers prune the bus after two minutes.
@@ -599,10 +772,10 @@
         throw makeError('End your current travel before changing the bus plate number.', 409, 'TRAVEL_ACTIVE');
       }
       const plate = validatePlateNumber(plateNumber);
-      const { ref, update, remove } = instance.dbMod;
+      const previous = profile.busPlateNumber;
 
-      // Reserve the Bus Plate ID for this driver only. The transaction aborts
-      // if another driver already owns it.
+      // Reserve the Bus Plate ID for this driver only. The Firestore
+      // transaction aborts if another driver already owns the plate document.
       let reserved = false;
       try {
         reserved = await reserveFirebasePlate(instance, plate, user.uid);
@@ -613,34 +786,38 @@
         throw makeError('That bus plate number is already registered to another driver.', 409, 'PLATE_TAKEN');
       }
 
-      const previous = profile.busPlateNumber;
+      const now = fbNow();
       try {
-        const updates = {};
-        updates[`users/${user.uid}/busPlateNumber`] = plate;
-        updates[`drivers/${user.uid}`] = {
-          id: user.uid,
-          driverName: profile.name,
-          plateNumber: plate,
-          travelActive: false,
-          updatedAt: fbNow()
-        };
-        await update(ref(instance.db), updates);
-      } catch (error) {
-        if (previous !== plate) {
-          try {
-            await remove(ref(instance.db, `plates/${plate}`));
-          } catch (cleanupError) {
-            // ignore
-          }
+        await Promise.all([
+          instance.fsMod.setDoc(firestoreDoc(instance, 'users', user.uid), {
+            busPlateNumber: plate,
+            updatedAt: now
+          }, { merge: true }),
+          instance.fsMod.setDoc(firestoreDoc(instance, 'drivers', user.uid), {
+            id: user.uid,
+            driverName: profile.name,
+            plateNumber: plate,
+            travelActive: false,
+            createdAt: now,
+            updatedAt: now
+          }, { merge: true })
+        ]);
+        // Keep the live JSON plate in sync when a live record already exists.
+        try {
+          await instance.dbMod.update(instance.dbMod.ref(instance.db, `liveDrivers/${user.uid}`), {
+            driverName: profile.name,
+            plateNumber: plate,
+            updatedAt: now
+          });
+        } catch (liveError) {
+          // No live record yet; it will be created when travel starts.
         }
+      } catch (error) {
+        if (previous !== plate) await releaseFirebasePlate(instance, plate, user.uid);
         throw firebaseError(error);
       }
       if (previous && previous !== plate) {
-        try {
-          await remove(ref(instance.db, `plates/${previous}`));
-        } catch (error) {
-          // The old reservation is harmless if it could not be removed.
-        }
+        await releaseFirebasePlate(instance, previous, user.uid);
       }
       return { ...profile, busPlateNumber: plate };
     },
