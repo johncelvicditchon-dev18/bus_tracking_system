@@ -2581,6 +2581,10 @@ body[data-role="driver"] .role-dot {
   margin-top: 5px;
 }
 
+.bus-popup .popup-description + .popup-description {
+  margin-top: 2px;
+}
+
 .bus-popup .popup-description strong {
   color: #334155;
   font-weight: 700;

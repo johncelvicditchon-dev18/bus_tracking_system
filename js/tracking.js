@@ -495,13 +495,17 @@
     const eyebrow = el('span', 'popup-eyebrow popup-eyebrow--green');
     eyebrow.appendChild(iconSvg('bus-3d', 'bus-popup-icon'));
     eyebrow.appendChild(document.createTextNode(' ON TRAVEL'));
-    const title = el('h3', 'popup-title');
-    head.append(eyebrow, title);
+    head.append(eyebrow);
 
-    const description = el('p', 'popup-description');
-    description.append(document.createTextNode('Driver: '));
+    const nameRow = el('p', 'popup-description bus-popup-row');
+    nameRow.append(document.createTextNode('Driver: '));
     const driverName = el('strong');
-    description.appendChild(driverName);
+    nameRow.appendChild(driverName);
+
+    const plateRow = el('p', 'popup-description bus-popup-row');
+    plateRow.append(document.createTextNode('Plate Number: '));
+    const plateNumber = el('strong');
+    plateRow.appendChild(plateNumber);
 
     const meta = el('div', 'bus-popup-meta');
     const speed = el('span');
@@ -535,14 +539,14 @@
     });
     actions.append(directionsBtn, centerBtn);
 
-    card.append(head, description, meta, actions);
+    card.append(head, nameRow, plateRow, meta, actions);
 
     // Update the existing DOM in place so an open popup is never torn down while
     // a passenger is reading it or reaching for its buttons.
     function update(nextBus) {
       currentBus = nextBus;
-      title.textContent = `Plate Number: ${nextBus.plateNumber || '—'}`;
       driverName.textContent = nextBus.driverName || 'Unknown driver';
+      plateNumber.textContent = nextBus.plateNumber || '—';
       speedText.textContent = formatSpeed(nextBus.speed);
       updatedText.textContent = `Updated ${formatRelative(nextBus.updatedAt)}`;
     }
