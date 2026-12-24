@@ -888,6 +888,22 @@ body.auth-page {
   cursor: progress;
 }
 
+.auth-google-btn[aria-disabled="true"]:not(.is-loading) {
+  opacity: 0.62;
+  cursor: not-allowed;
+  background: #f8fafc;
+  border-color: #e2e8f0;
+  box-shadow: none;
+}
+
+.auth-google-btn[aria-disabled="true"]:not(.is-loading):hover,
+.auth-google-btn[aria-disabled="true"]:not(.is-loading):active {
+  transform: none;
+  background: #f8fafc;
+  border-color: #e2e8f0;
+  box-shadow: none;
+}
+
 .auth-google-icon {
   flex: none;
   width: 18px;

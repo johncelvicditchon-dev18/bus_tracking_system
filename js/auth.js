@@ -33,7 +33,8 @@
     sessionSignout: document.getElementById('auth-session-signout'),
     googleWrap: document.getElementById('google-auth'),
     googleBtn: document.getElementById('google-signin'),
-    googleLabel: document.getElementById('google-signin-label')
+    googleLabel: document.getElementById('google-signin-label'),
+    googleHint: document.getElementById('google-signin-hint')
   };
 
   const fields = {};
@@ -49,6 +50,7 @@
 
   const roleInputs = Array.from(form.querySelectorAll('input[name="role"]'));
   let busy = false;
+  let googleBusy = false;
   let initialising = true;
 
   /* ------------------------------------------------------------------------
@@ -137,23 +139,61 @@
   }
 
   function setGoogleLoading(loading) {
+    googleBusy = loading;
     if (!els.googleBtn) return;
-    els.googleBtn.disabled = loading;
     els.googleBtn.classList.toggle('is-loading', loading);
     els.googleBtn.setAttribute('aria-busy', loading ? 'true' : 'false');
     if (els.googleLabel) els.googleLabel.textContent = loading ? 'Connecting to Google…' : 'Continue with Google';
+    updateGoogleUi();
   }
 
   function googleBlockAllowed() {
     if (!Backend || typeof Backend.signInWithGoogle !== 'function') return false;
-    if (Backend.getMode() !== 'firebase') return false;
-    if (page === 'signup' && selectedRole() === 'driver') return false;
-    return true;
+    return Backend.getMode() === 'firebase';
   }
 
-  function refreshGoogleBlock() {
+  function googlePlateValue() {
+    return fields.plate ? normalizePlate(fields.plate.input.value) : '';
+  }
+
+  // On sign-up, Google is available for both roles but only after the person
+  // picks Passenger or Bus driver (and enters a Bus Plate Number for drivers).
+  function updateGoogleUi() {
     if (!els.googleWrap) return;
-    els.googleWrap.hidden = !googleBlockAllowed();
+    const available = googleBlockAllowed();
+    els.googleWrap.hidden = !available;
+    if (!available) return;
+
+    const role = page === 'signup' ? selectedRole() : 'passenger';
+    const waitingForRole = page === 'signup' && !role;
+    const isDriver = page === 'signup' && role === 'driver';
+    const plate = isDriver ? googlePlateValue() : '';
+    const waitingForPlate = isDriver && !plate;
+    const blocked = waitingForRole || waitingForPlate;
+
+    els.googleWrap.dataset.role = role || 'unselected';
+
+    if (els.googleBtn) {
+      els.googleBtn.classList.toggle('is-blocked', blocked);
+      els.googleBtn.setAttribute('aria-disabled', blocked || googleBusy ? 'true' : 'false');
+      els.googleBtn.disabled = googleBusy;
+    }
+
+    if (els.googleLabel && !googleBusy) {
+      els.googleLabel.textContent = 'Continue with Google';
+    }
+
+    if (page === 'signup' && els.googleHint) {
+      if (waitingForRole) {
+        els.googleHint.textContent = 'Choose Passenger or Bus driver above to continue with Google.';
+      } else if (waitingForPlate) {
+        els.googleHint.textContent = 'Enter your Bus Plate Number above, then continue with Google to create your Bus driver account.';
+      } else if (isDriver) {
+        els.googleHint.textContent = `Google will create a Bus driver account and link Bus Plate Number ${plate}.`;
+      } else {
+        els.googleHint.textContent = 'Google will create a Passenger account using your Google name and Gmail address.';
+      }
+    }
   }
 
   function redirectToMap() {
@@ -188,6 +228,7 @@
       if (name === 'name') forceUppercaseInput(fields.name.input);
       clearFieldError(name);
       hideFormError();
+      if (name === 'plate') updateGoogleUi();
     });
   });
 
@@ -207,8 +248,8 @@
           clearFieldError('plate');
         }
       }
-      // Google sign-up creates a passenger account; drivers use the form.
-      refreshGoogleBlock();
+      // Google sign-up follows the chosen role (and driver plate number).
+      updateGoogleUi();
     });
   });
 
@@ -389,8 +430,23 @@
   });
 
   /* ------------------------------------------------------------------------
-     Continue with Google (Firebase Authentication, passenger accounts)
+     Continue with Google (Firebase Authentication; role-aware on sign-up)
      ------------------------------------------------------------------------ */
+
+  function focusRoleSelection() {
+    if (els.roleFieldset && typeof els.roleFieldset.scrollIntoView === 'function') {
+      els.roleFieldset.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    if (roleInputs[0]) roleInputs[0].focus({ preventScroll: true });
+  }
+
+  function focusPlateField() {
+    if (!fields.plate) return;
+    fields.plate.input.focus({ preventScroll: true });
+    if (fields.plate.wrap && typeof fields.plate.wrap.scrollIntoView === 'function') {
+      fields.plate.wrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
 
   if (els.googleBtn) {
     els.googleBtn.addEventListener('click', async () => {
@@ -399,9 +455,33 @@
         showFormError('Google sign-in is not available right now. Reload the page and try again.');
         return;
       }
-      if (page === 'signup' && selectedRole() === 'driver') {
-        setRoleError('Drivers sign up with email, password and a Bus Plate ID Number. Choose Passenger to continue with Google, or fill in the driver form.');
-        return;
+
+      // Google account creation on signup.html always requires an explicit
+      // Passenger or Bus driver role choice before opening Google's chooser.
+      let googlePayload;
+      if (page === 'signup') {
+        const role = selectedRole();
+        if (!role) {
+          setRoleError('Choose Passenger or Bus driver before continuing with Google.');
+          focusRoleSelection();
+          return;
+        }
+        if (role === 'driver') {
+          const plate = googlePlateValue();
+          if (!plate) {
+            setFieldError('plate', 'Enter your Bus Plate Number to create a driver account with Google.');
+            focusPlateField();
+            return;
+          }
+          if (!PLATE_RE.test(plate) || (plate.match(/[A-Z0-9]/g) || []).length < 3) {
+            setFieldError('plate', 'Enter a valid Bus Plate Number (4–15 characters: letters, numbers, spaces or hyphens).');
+            focusPlateField();
+            return;
+          }
+          googlePayload = { role, plate };
+        } else {
+          googlePayload = { role };
+        }
       }
 
       hideFormError();
@@ -410,12 +490,14 @@
       setGoogleLoading(true);
       try {
         await Backend.init();
-        await Backend.signInWithGoogle();
+        await Backend.signInWithGoogle(googlePayload);
         redirectToMap();
       } catch (error) {
         const code = error && error.code;
         if (code === 'POPUP_CLOSED') {
           // The person closed the Google account chooser; no error banner needed.
+        } else if (page === 'signup') {
+          applyServerError(error, collectValues());
         } else if (code === 'INVALID_EMAIL' && fields.email) {
           setFieldError('email', (error && error.message) || 'Use a Gmail address to continue with Google.');
           fields.email.input.focus({ preventScroll: true });
@@ -477,7 +559,7 @@
       // Fall through: mode note stays hidden and requests will surface an error on submit.
     }
     if (Backend.getMode() === 'local' && els.modeNote) els.modeNote.hidden = false;
-    refreshGoogleBlock();
+    updateGoogleUi();
     await refreshSessionBanner();
     initialising = false;
   }

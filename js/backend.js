@@ -649,7 +649,11 @@
       return profileFrom(user, profileRecord);
     },
 
-    async signInWithGoogle() {
+    async signInWithGoogle(options) {
+      const requested = options && typeof options === 'object' ? options : {};
+      const hasRole = requested.role !== undefined && requested.role !== null && requested.role !== '';
+      const role = hasRole ? validateRole(requested.role) : null;
+      const plate = role === 'driver' ? validatePlateNumber(requested.plate) : null;
       const instance = await loadFirebase();
       const provider = new instance.authMod.GoogleAuthProvider();
       // Always let the person pick which Google account to use.
@@ -704,17 +708,38 @@
         throw makeError('Use a Gmail address (@gmail.com) to continue with Google.', 403, 'INVALID_EMAIL');
       }
 
-      // New Google accounts are passenger accounts; drivers register with
-      // email/password and their Bus Plate ID Number.
+      // A brand-new Google account may only be created after the person has
+      // explicitly chosen Passenger or Bus driver on signup.html.
+      if (!role) {
+        await abandon();
+        throw makeError('No account exists for this Google account yet. Create an account to choose Passenger or Bus driver.', 404, 'ROLE_REQUIRED');
+      }
+
+      // New Google accounts take the role chosen on signup.html. Drivers also
+      // reserve their Bus Plate Number and join the public driver directory.
+      if (role === 'driver') {
+        let reserved = false;
+        try {
+          reserved = await reserveFirebasePlate(instance, plate, user.uid);
+        } catch (error) {
+          await abandon();
+          throw firebaseError(error, null, 'google');
+        }
+        if (!reserved) {
+          await abandon();
+          throw makeError('That bus plate number is already registered to another driver.', 409, 'PLATE_TAKEN');
+        }
+      }
+
       const rawName = String(user.displayName || email.split('@')[0]).trim().replace(/\s+/g, ' ');
-      const name = rawName.length >= 2 ? rawName.slice(0, 60) : 'Passenger';
+      const name = rawName.length >= 2 ? rawName.slice(0, 60) : (role === 'driver' ? 'Bus Driver' : 'Passenger');
       const now = fbNow();
       const profileRecord = {
         uid: user.uid,
         name,
         email,
-        role: 'passenger',
-        busPlateNumber: null,
+        role,
+        busPlateNumber: plate || null,
         travelActive: false,
         provider: 'google.com',
         createdAt: now,
@@ -722,7 +747,24 @@
       };
       try {
         await instance.fsMod.setDoc(firestoreDoc(instance, 'users', user.uid), profileRecord);
+        if (role === 'driver') {
+          await instance.fsMod.setDoc(firestoreDoc(instance, 'drivers', user.uid), {
+            id: user.uid,
+            driverName: name,
+            plateNumber: plate,
+            travelActive: false,
+            createdAt: now,
+            updatedAt: now
+          });
+        }
       } catch (error) {
+        await Promise.allSettled([
+          instance.fsMod.deleteDoc(firestoreDoc(instance, 'users', user.uid)),
+          role === 'driver'
+            ? instance.fsMod.deleteDoc(firestoreDoc(instance, 'drivers', user.uid))
+            : Promise.resolve()
+        ]);
+        if (role === 'driver') await releaseFirebasePlate(instance, plate, user.uid);
         await abandon();
         throw firebaseError(error, null, 'google');
       }
