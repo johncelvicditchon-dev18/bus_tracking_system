@@ -7,7 +7,7 @@
 'use strict';
 
 const CACHE_PREFIX = 'waypoint-pwa-';
-const CACHE_VERSION = 'v3';
+const CACHE_VERSION = 'v4';
 const STATIC_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}-static`;
 const PAGE_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}-pages`;
 const OFFLINE_URL = new URL('./offline.html', self.registration.scope).href;
@@ -19,34 +19,34 @@ const PRECACHE_URLS = [
   './signup.html',
   './offline.html',
   './manifest.webmanifest',
-  './css/styles.css',
-  './css/auth.css',
-  './js/firebase-config.js',
-  './js/backend.js',
-  './js/auth.js',
-  './js/app.js',
-  './js/tracking.js',
-  './js/pwa.js',
-  './vendor/leaflet/leaflet.css',
-  './vendor/leaflet/leaflet.js',
-  './vendor/leaflet/images/layers.png',
-  './vendor/leaflet/images/layers-2x.png',
-  './vendor/leaflet/images/marker-icon.png',
-  './vendor/leaflet/images/marker-icon-2x.png',
-  './vendor/leaflet/images/marker-shadow.png',
-  './vendor/maplibre/maplibre-gl.css',
-  './vendor/maplibre/maplibre-gl.js',
-  './vendor/maplibre/leaflet-maplibre-gl.js',
+  './assets/css/styles.css',
+  './assets/css/auth.css',
+  './assets/js/firebase-config.js',
+  './assets/js/backend.js',
+  './assets/js/auth.js',
+  './assets/js/app.js',
+  './assets/js/tracking.js',
+  './assets/js/pwa.js',
+  './assets/vendor/leaflet/leaflet.css',
+  './assets/vendor/leaflet/leaflet.js',
+  './assets/vendor/leaflet/images/layers.png',
+  './assets/vendor/leaflet/images/layers-2x.png',
+  './assets/vendor/leaflet/images/marker-icon.png',
+  './assets/vendor/leaflet/images/marker-icon-2x.png',
+  './assets/vendor/leaflet/images/marker-shadow.png',
+  './assets/vendor/maplibre/maplibre-gl.css',
+  './assets/vendor/maplibre/maplibre-gl.js',
+  './assets/vendor/maplibre/leaflet-maplibre-gl.js',
   './favicon.ico',
-  './icons/favicon-16x16.png',
-  './icons/favicon-32x32.png',
-  './icons/favicon-48x48.png',
-  './icons/icon.svg',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/icon-maskable-192.png',
-  './icons/icon-maskable-512.png',
-  './icons/apple-touch-icon.png'
+  './assets/icons/favicon-16x16.png',
+  './assets/icons/favicon-32x32.png',
+  './assets/icons/favicon-48x48.png',
+  './assets/icons/icon.svg',
+  './assets/icons/icon-192.png',
+  './assets/icons/icon-512.png',
+  './assets/icons/icon-maskable-192.png',
+  './assets/icons/icon-maskable-512.png',
+  './assets/icons/apple-touch-icon.png'
 ];
 
 self.addEventListener('install', (event) => {

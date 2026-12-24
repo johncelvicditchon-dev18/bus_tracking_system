@@ -156,7 +156,7 @@ a {
   cursor: crosshair;
 }
 
-/* Attribution control is intentionally disabled in js/app.js. */
+/* Attribution control is intentionally disabled in assets/js/app.js. */
 .leaflet-container .leaflet-control-attribution {
   display: none !important;
 }

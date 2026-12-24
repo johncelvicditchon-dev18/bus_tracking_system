@@ -1,6 +1,6 @@
 /* ==========================================================================
    Waypoint Maps — Login & Sign-up page logic
-   Works with js/backend.js: Firebase Authentication (email/password +
+   Works with assets/js/backend.js: Firebase Authentication (email/password +
    Continue with Google) is the default, with the bundled Node server or the
    browser-local demo store as fallbacks.
    ========================================================================== */

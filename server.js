@@ -590,7 +590,7 @@ function serveStatic(req, res, pathname) {
     return;
   }
   const firstSegment = normalized.split('/').filter(Boolean)[0] || '';
-  if (firstSegment === 'data' || firstSegment === 'node_modules') {
+  if (firstSegment === 'data' || firstSegment === 'node_modules' || firstSegment === 'firebase' || firstSegment === 'docs') {
     res.writeHead(404);
     res.end('Not found');
     return;

@@ -3,8 +3,8 @@
    - Account chip (Sign in / signed-in user)
    - Passenger view: live list of running buses + live markers on the map
    - Driver view: bus plate number setup, start/end travel, GPS sharing
-   Works on top of js/backend.js (Firebase, Node API or browser-local demo
-   store) and the small bridge exposed by js/app.js.
+   Works on top of assets/js/backend.js (Firebase, Node API or browser-local demo
+   store) and the small bridge exposed by assets/js/app.js.
    ========================================================================== */
 
 (() => {

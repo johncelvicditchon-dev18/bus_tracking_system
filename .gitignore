@@ -1,0 +1,20 @@
+# Local runtime data created by server.js
+data/db.json
+data/*.tmp
+data/*.tmp.*
+
+# Dependencies and logs
+node_modules/
+npm-debug.log*
+*.log
+
+# Environment files
+.env
+.env.*
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

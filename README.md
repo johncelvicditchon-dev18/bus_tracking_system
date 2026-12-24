@@ -2,7 +2,7 @@
 
 A standalone, responsive interactive map page built with **HTML, CSS, vanilla JavaScript, Leaflet 1.9.4, and MapLibre GL JS 5**. It opens on a Google Maps–style **satellite hybrid** view of Tangub City, Misamis Occidental, and can switch to a street map with building footprints, land use, and an OpenStreetMap tree overlay.
 
-It lives in its own folder and has no build step: Leaflet and MapLibre GL JS (with the Leaflet plugin) are self-hosted under `vendor/`, the map code is in `js/app.js`, and accounts + live bus tracking are handled by **Firebase Authentication, Cloud Firestore, and Firebase Realtime Database** through `js/firebase-config.js`, `js/backend.js`, `js/auth.js`, and `js/tracking.js`. An optional zero-dependency Node server (`server.js`) and a browser-local demo store remain as fallbacks.
+It lives in its own folder and has no build step: Leaflet and MapLibre GL JS (with the Leaflet plugin) are self-hosted under `assets/vendor/`, the map code is in `assets/js/app.js`, and accounts + live bus tracking are handled by **Firebase Authentication, Cloud Firestore, and Firebase Realtime Database** through `assets/js/firebase-config.js`, `assets/js/backend.js`, `assets/js/auth.js`, and `assets/js/tracking.js`. An optional zero-dependency Node server (`server.js`) and a browser-local demo store remain as fallbacks.
 
 ## Features
 
@@ -25,13 +25,13 @@ It lives in its own folder and has no build step: Leaflet and MapLibre GL JS (wi
 
 ### With Firebase (default, recommended)
 
-`js/firebase-config.js` already contains the `bus-tracking-system-c6fc4` project configuration. When it is present, login, sign-up, sign-out, passenger/driver profiles, and live bus coordinates (latitude/longitude) are handled by **Firebase Authentication** and **Firebase Realtime Database**. No Node server, no `npm install`, and no build step are needed.
+`assets/js/firebase-config.js` already contains the `bus-tracking-system-c6fc4` project configuration. When it is present, login, sign-up, sign-out, passenger/driver profiles, and live bus coordinates (latitude/longitude) are handled by **Firebase Authentication** and **Firebase Realtime Database**. No Node server, no `npm install`, and no build step are needed.
 
 One-time setup in the [Firebase console](https://console.firebase.google.com/project/bus-tracking-system-c6fc4):
 
 1. **Enable Email/Password sign-in** — Authentication → Sign-in method → Email/Password → Enable. Until this is done, login and sign-up show *"Email/password sign-in is not enabled for this Firebase project…"*.
 2. **Enable Google sign-in (passenger and driver Google sign-up)** — Authentication → Sign-in method → Google → Enable, choose a project support email, and save. Until this is done, **Continue with Google** shows *"Google sign-in is not enabled for this Firebase project…"*.
-3. **Publish the database rules** — Realtime Database → Rules → paste the contents of [`database.rules.json`](database.rules.json) → Publish. With the Firebase CLI: `firebase deploy --only database` (uses `firebase.json`). The rules let signed-in users read the `drivers` records (travel status + live coordinates), let drivers write only their own driver record, let users write only their own profile, and reserve each Bus Plate ID for one driver.
+3. **Publish the security rules** — Firebase configuration and rules live in the [`firebase/`](firebase) folder. In the console, paste [`firebase/firestore.rules`](firebase/firestore.rules) into Cloud Firestore → Rules → Publish, and [`firebase/database.rules.json`](firebase/database.rules.json) into Realtime Database → Rules → Publish. With the Firebase CLI: `cd firebase` then `firebase deploy --only firestore:rules,database` (uses `firebase/firebase.json`). The rules let signed-in users read the `drivers` records (travel status + live coordinates), let drivers write only their own driver record, let users write only their own profile, and reserve each Bus Plate ID for one driver.
 4. **Authorized domains** — `localhost` and `127.0.0.1` work out of the box for email/password and Google pop-up sign-in. When deployed, add your site's domain under Authentication → Settings → Authorized domains (Google sign-in rejects unlisted domains).
 
 Then serve the folder with any static server (or Firebase Hosting), for example:
@@ -67,7 +67,7 @@ Firebase uses **Cloud Firestore** for durable, organized documents and **Realtim
 - **Driver registration** — a driver's account, `users/{uid}` Firestore document, `drivers/{uid}` public document (initial status OFF TRAVEL), and `plates/{plate}` reservation are created together. If the plate is already taken or a write fails, the Firestore documents and plate are rolled back and the half-created Firebase Auth user is deleted so the driver can try again with a different plate.
 - **Travel status + coordinates** — the driver dashboard's ON TRAVEL / OFF TRAVEL switch calls `setTravel(true | false)`, which updates `users/{uid}` and `drivers/{uid}` in Firestore plus `liveDrivers/{uid}` in Realtime Database. While travelling, the driver's device writes `lat`, `lng`, `accuracy`, `speed`, `heading`, `travelActive: true`, and `updatedAt` to `liveDrivers/{uid}` about every 2 seconds. Passengers subscribe to the Firestore `drivers` directory and the Realtime Database `liveDrivers` JSON, merge both, and update the driver travel-status list and live bus markers in real time.
 - **Going offline** — switching OFF TRAVEL or signing out sets `travelActive` to `false` in both Firestore and Realtime Database; Realtime Database `onDisconnect` handlers also set `liveDrivers/{uid}/travelActive` to `false` if the connection drops. A driver is shown as ON TRAVEL only while `travelActive` is `true` and the last update is less than two minutes old; otherwise passengers see OFF TRAVEL.
-- `js/firebase-config.js` holds the public web-app config (it is normal for this to be visible in client code; security comes from Authentication plus Firestore rules and Realtime Database rules). Set `window.WAYPOINT_FIREBASE_CONFIG = null` there to disable Firebase and use the fallbacks below.
+- `assets/js/firebase-config.js` holds the public web-app config (it is normal for this to be visible in client code; security comes from Authentication plus Firestore rules and Realtime Database rules). Set `window.WAYPOINT_FIREBASE_CONFIG = null` there to disable Firebase and use the fallbacks below.
 
 ### Progressive Web App (PWA)
 
@@ -75,8 +75,8 @@ Waypoint Maps is installable on Android, iOS, and desktop browsers:
 
 - `manifest.webmanifest` defines the standalone app name, theme colors, icons, and shortcuts to **Sign in** and **Create account**.
 - `sw.js` caches the app shell (`index.html`, `login.html`, `signup.html`, CSS, JS, vendor libraries, and icons) for fast launches and an offline fallback page (`offline.html`). Live data — Firebase, map tiles, `/api` requests, and geolocation — always goes to the network.
-- `js/pwa.js` registers the service worker and shows an **Install app** button when the browser fires `beforeinstallprompt`.
-- `icons/` contains the app logo in SVG, 192px/512px, maskable, and Apple touch formats, plus the browser favicon PNGs. `favicon.ico` at the site root covers legacy browser requests. The same logo is used for the in-app brand marks on the map, sign-in, sign-up, and offline pages.
+- `assets/js/pwa.js` registers the service worker and shows an **Install app** button when the browser fires `beforeinstallprompt`.
+- `assets/icons/` contains the app logo in SVG, 192px/512px, maskable, and Apple touch formats, plus the browser favicon PNGs. `favicon.ico` at the site root covers legacy browser requests. The same logo is used for the in-app brand marks on the map, sign-in, sign-up, and offline pages.
 
 Service workers require **HTTPS** or `localhost`. When deploying, serve the site over HTTPS so installation and offline caching work.
 
@@ -85,7 +85,6 @@ Service workers require **HTTPS** or `localhost`. When deploying, serve the site
 Used automatically when Firebase is disabled or its SDK cannot be loaded. Requires Node.js 18 or newer. No `npm install` is needed — `server.js` uses only Node's built-in modules.
 
 ```bash
-cd map
 node server.js
 ```
 
@@ -94,7 +93,7 @@ Then open <http://localhost:3000>. The server:
 - serves the static files (`/` → `index.html`, `/login` → `login.html`, `/signup` → `signup.html`);
 - stores accounts and live bus state in `data/db.json` (created automatically; scrypt password hashes, never plain text);
 - issues an HttpOnly, SameSite=Lax `wp_session` cookie and exposes a JSON API under `/api` plus Server-Sent Events at `/api/events` for live bus updates;
-- blocks direct downloads of `server.js` and the `data/` folder.
+- blocks direct downloads of `server.js` and the local-only `data/`, `firebase/`, and `docs/` folders.
 
 Environment options: `PORT` (default `3000`), `COOKIE_SECURE=1` when serving over HTTPS (marks the session cookie `Secure`), `HOST` (default `0.0.0.0`).
 
@@ -165,46 +164,57 @@ Running buses expose only public tracking data: driver id, driver name, plate nu
 ## Project structure
 
 ```
-map/
+BUS TRACKING SYSTEM/
 ├── index.html              Map page shell, inline SVG icon sprite, panels and controls
 ├── login.html              Sign-in page (Gmail + password, Continue with Google)
 ├── signup.html             Sign-up page (role-first Google or Gmail + password; driver Bus Plate ID)
-├── firestore.rules         Firebase Cloud Firestore security rules (publish before use)
-├── database.rules.json     Firebase Realtime Database security rules (publish before use)
-├── firebase.json           Firebase CLI config (`firebase deploy --only firestore:rules,database`)
+├── offline.html            Offline fallback page served by the service worker
 ├── manifest.webmanifest    PWA manifest (standalone display, icons, shortcuts)
 ├── favicon.ico             Multi-size browser favicon (16/32/48)
 ├── sw.js                   Service worker: app-shell cache + offline fallback
-├── offline.html            Offline fallback page served by the service worker
-├── icons/                  App icon set (SVG, 192/512 PNG, maskable, Apple touch, favicon PNGs)
 ├── server.js               Optional zero-dependency Node fallback server: static files, account API, live buses, SSE
+├── .gitignore              Ignores local runtime data, logs, dependencies, and OS files
+├── README.md
 ├── api/
 │   └── health              Static probe answered by server.js at `/api/health`; on plain static hosts it returns `waypoint-static` so the app switches to demo mode without a console error
 ├── data/
-│   └── db.json             Local accounts + live bus state (created by server.js; git-ignore in production)
-├── css/
-│   ├── styles.css          Design tokens, layout, components, live-bus + driver dashboard styles
-│   └── auth.css            Login / sign-up page layout and form components
-├── js/
-│   ├── app.js              Map setup, basemaps/satellite style, tree overlay, search, pins, geolocation, routing, UI wiring
-│   ├── firebase-config.js  Firebase web app config + pinned SDK version (loaded before backend.js)
-│   ├── backend.js          Account + live bus adapter (Firebase Auth + Firestore + Realtime Database, Node API client, or browser-local demo store)
-│   ├── auth.js             Login and sign-up form validation, Google sign-in button, session banner
-│   ├── tracking.js         Account chip, live bus list + driver travel status, driver ON/OFF TRAVEL switch, GPS sharing
-│   └── pwa.js              Service worker registration + install prompt button
-├── vendor/
-│   ├── leaflet/            Leaflet 1.9.4 JS, CSS, images, license
-│   └── maplibre/           MapLibre GL JS 5, Leaflet-MapLibre plugin, CSS, licenses
-└── README.md
+│   └── db.json             Local accounts + live bus state (created by server.js; gitignored)
+├── firebase/
+│   ├── firebase.json       Firebase CLI config (`cd firebase && firebase deploy --only firestore:rules,database`)
+│   ├── firestore.rules     Cloud Firestore security rules (publish before use)
+│   └── database.rules.json Realtime Database security rules (publish before use)
+├── assets/
+│   ├── css/
+│   │   ├── styles.css      Design tokens, layout, components, live-bus + driver dashboard styles
+│   │   └── auth.css        Login / sign-up page layout and form components
+│   ├── js/
+│   │   ├── app.js          Map setup, basemaps/satellite style, tree overlay, search, pins, geolocation, routing, UI wiring
+│   │   ├── firebase-config.js  Firebase web app config + pinned SDK version (loaded before backend.js)
+│   │   ├── backend.js      Account + live bus adapter (Firebase Auth + Firestore + Realtime Database, Node API client, or browser-local demo store)
+│   │   ├── auth.js         Login and sign-up form validation, Google sign-in button, session banner
+│   │   ├── tracking.js     Account chip, live bus list + driver travel status, driver ON/OFF TRAVEL switch, GPS sharing
+│   │   └── pwa.js          Service worker registration + install prompt button
+│   ├── icons/              App icon set (SVG, 192/512 PNG, maskable, Apple touch, favicon PNGs)
+│   ├── images/             Optional raster artwork (bus/driver marker artwork)
+│   └── vendor/
+│       ├── leaflet/        Leaflet 1.9.4 JS, CSS, images, license
+│       └── maplibre/       MapLibre GL JS 5, Leaflet-MapLibre plugin, CSS, licenses
+└── docs/
+    ├── branding/
+    │   └── app-icon-source.png  Original app icon artwork used to generate the icon set
+    └── screenshots/
+        └── map-view.png         Map preview screenshot
 ```
 
-`server.js` and `js/backend.js` validate the same rules in every mode: Gmail-only addresses, password strength, name length, plate format, unique email/plate, and a valid GPS fix to start travel. In Firebase mode, Firebase Authentication enforces unique emails and stores password hashes, while a transaction on `plates/{plate}` enforces unique bus plates.
+The four HTML entry pages, `manifest.webmanifest`, `sw.js`, and `favicon.ico` intentionally stay at the web root so existing URLs (`/login`, `/signup`), the service-worker scope, and PWA manifest paths keep working on static hosts.
+
+`server.js` and `assets/js/backend.js` validate the same rules in every mode: Gmail-only addresses, password strength, name length, plate format, unique email/plate, and a valid GPS fix to start travel. In Firebase mode, Firebase Authentication enforces unique emails and stores password hashes, while a transaction on `plates/{plate}` enforces unique bus plates.
 
 ## Services and data sources
 
 | Purpose | Service | Notes |
 | --- | --- | --- |
-| Accounts + live bus database | [Firebase](https://firebase.google.com/) (Authentication + Realtime Database, `asia-southeast1`) | Email/password and Google accounts, driver travel status, and live bus coordinates. Configured in `js/firebase-config.js`; the Firebase JS SDK (v13.5.1) is loaded from `www.gstatic.com/firebasejs`. Requires the setup steps above. |
+| Accounts + live bus database | [Firebase](https://firebase.google.com/) (Authentication + Realtime Database, `asia-southeast1`) | Email/password and Google accounts, driver travel status, and live bus coordinates. Configured in `assets/js/firebase-config.js`; the Firebase JS SDK (v13.5.1) is loaded from `www.gstatic.com/firebasejs`. Requires the setup steps above. |
 | Satellite imagery | [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) (`server.arcgisonline.com`) | Keyless raster tiles used as the base of the default satellite hybrid. Attribution is shown on the map (`Imagery © Esri, Vantor, Earthstar Geographics, and the GIS User Community`). Review Esri's terms before high-volume or commercial use. |
 | Vector basemap and overlay | [OpenFreeMap](https://openfreemap.org/) (`tiles.openfreemap.org`, Liberty style) | Free, keyless vector tiles, sprites, glyphs, and style based on [OpenMapTiles](https://openmaptiles.org/) and OpenStreetMap data. The Liberty style is fetched at startup and transformed in memory for satellite hybrid mode; the same style renders the street map. |
 | Tree overlay (street mode) | [Overpass API](https://overpass-api.de/) (`overpass-api.de/api/interpreter`) | Queries `natural=tree` nodes for the current view only while the street map is active and zoomed in (`treeMinZoom`). Cached in memory, with backoff and retry on rate limits or errors. Never queried in satellite mode. |
@@ -212,13 +222,13 @@ map/
 | Geocoding | [Nominatim](https://nominatim.org/release-docs/latest/api/Search/) (`nominatim.openstreetmap.org`) | Public instance. Requests are explicit, serialized to roughly one per second, and cached in memory. For production or high volume, use your own Nominatim instance or a commercial geocoder. |
 | Driving routes | [OSRM](https://project-osrm.org/) demo server (`router.project-osrm.org`) | Demo server with no uptime or accuracy guarantee. Estimates are based on OpenStreetMap road data and do not reflect live traffic. For production, self-host OSRM or use a commercial routing provider. |
 
-The map/search/routing services need no API keys. Firebase uses the public web-app config in `js/firebase-config.js`.
+The map/search/routing services need no API keys. Firebase uses the public web-app config in `assets/js/firebase-config.js`.
 
 ## Integrating into a website
 
-The folder is self-contained, so you can copy it into your site and link to `map/index.html` (for example, a "Map" link in the navigation). Keeping it as a dedicated page is the simplest option and avoids style collisions with an existing site; if you prefer to inline it, include the contents of `css/styles.css`, the markup from `index.html` (including the SVG sprite), and `js/app.js` plus the `vendor/` files it references.
+The folder is self-contained, so you can copy it into your site and link to `index.html` (for example, a "Map" link in the navigation). Keeping it as a dedicated page is the simplest option and avoids style collisions with an existing site; if you prefer to inline it, include the contents of `assets/css/styles.css`, the markup from `index.html` (including the SVG sprite), and `assets/js/app.js` plus the `assets/vendor/` files it references.
 
-The default map view (Tangub City, Misamis Occidental at zoom 15.75, shown as `CONFIG.defaultCenter` / `CONFIG.defaultZoom`) is only an initial camera position; it is not presented as the visitor's location. Change those values and `CONFIG.defaultBasemap` (`'satellite'` or `'map'`) in the `CONFIG` section at the top of `js/app.js` to use another default area. Leaflet zoom is one full level higher than the MapLibre zoom used by the vector style (`initialZoom` is reduced by 0.5 on screens narrower than 1000px).
+The default map view (Tangub City, Misamis Occidental at zoom 15.75, shown as `CONFIG.defaultCenter` / `CONFIG.defaultZoom`) is only an initial camera position; it is not presented as the visitor's location. Change those values and `CONFIG.defaultBasemap` (`'satellite'` or `'map'`) in the `CONFIG` section at the top of `assets/js/app.js` to use another default area. Leaflet zoom is one full level higher than the MapLibre zoom used by the vector style (`initialZoom` is reduced by 0.5 on screens narrower than 1000px).
 
 ## Limitations
 

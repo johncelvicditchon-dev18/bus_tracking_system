@@ -1,6 +1,6 @@
 /* ==========================================================================
    Waypoint backend adapter
-   1. Firebase mode (default when js/firebase-config.js has a project config):
+   1. Firebase mode (default when assets/js/firebase-config.js has a project config):
       Firebase Authentication handles login/signup/logout, Cloud Firestore
       stores organized profile, driver and plate documents, and Firebase
       Realtime Database stores live driver coordinates (lat/lng) and travel
@@ -162,7 +162,7 @@
 
     if (bare === 'permission-denied' || /PERMISSION_DENIED/i.test(message)) {
       return makeError(
-        'Firebase security rules blocked this action. Publish firestore.rules and database.rules.json in the Firebase console and try again.',
+        'Firebase security rules blocked this action. Publish firebase/firestore.rules and firebase/database.rules.json in the Firebase console and try again.',
         403,
         'PERMISSION_DENIED'
       );
@@ -186,8 +186,8 @@
       'configuration-not-found': [503, 'PROVIDER_DISABLED', providerMessage],
       'operation-not-allowed': [503, 'PROVIDER_DISABLED', providerMessage],
       'unauthorized-domain': [403, 'UNAUTHORIZED_DOMAIN', 'This website domain is not authorised for Firebase Authentication. Add it under Authentication → Settings → Authorized domains.'],
-      'invalid-api-key': [403, 'INVALID_API_KEY', 'The Firebase API key in js/firebase-config.js is not valid for this project.'],
-      'api-key-not-valid': [403, 'INVALID_API_KEY', 'The Firebase API key in js/firebase-config.js is not valid for this project.'],
+      'invalid-api-key': [403, 'INVALID_API_KEY', 'The Firebase API key in assets/js/firebase-config.js is not valid for this project.'],
+      'api-key-not-valid': [403, 'INVALID_API_KEY', 'The Firebase API key in assets/js/firebase-config.js is not valid for this project.'],
       'popup-closed-by-user': [0, 'POPUP_CLOSED', 'Google sign-in was cancelled.'],
       'cancelled-popup-request': [0, 'POPUP_CLOSED', 'Google sign-in was cancelled.'],
       'popup-blocked': [0, 'POPUP_BLOCKED', 'Your browser blocked the Google sign-in popup. Allow popups for this site and try again.'],
@@ -1657,7 +1657,7 @@
   async function detectMode() {
     if (mode) return mode;
 
-    // 1. Firebase (when js/firebase-config.js provides a project config).
+    // 1. Firebase (when assets/js/firebase-config.js provides a project config).
     if (firebaseConfig()) {
       try {
         await loadFirebase();

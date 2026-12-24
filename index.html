@@ -13,25 +13,25 @@
   <title>Waypoint Maps — Live Bus Tracking</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32x32.png">
-  <link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16x16.png">
-  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="assets/icons/favicon-16x16.png">
+  <link rel="icon" type="image/svg+xml" href="assets/icons/icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css">
-  <link rel="stylesheet" href="css/styles.css">
-  <script src="vendor/leaflet/leaflet.js" defer></script>
-  <script src="vendor/maplibre/maplibre-gl.js" defer></script>
-  <script src="vendor/maplibre/leaflet-maplibre-gl.js" defer></script>
-  <script src="js/firebase-config.js" defer></script>
-  <script src="js/backend.js" defer></script>
-  <script src="js/app.js" defer></script>
-  <script src="js/tracking.js" defer></script>
-  <script src="js/pwa.js" defer></script>
+  <link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="assets/vendor/maplibre/maplibre-gl.css">
+  <link rel="stylesheet" href="assets/css/styles.css">
+  <script src="assets/vendor/leaflet/leaflet.js" defer></script>
+  <script src="assets/vendor/maplibre/maplibre-gl.js" defer></script>
+  <script src="assets/vendor/maplibre/leaflet-maplibre-gl.js" defer></script>
+  <script src="assets/js/firebase-config.js" defer></script>
+  <script src="assets/js/backend.js" defer></script>
+  <script src="assets/js/app.js" defer></script>
+  <script src="assets/js/tracking.js" defer></script>
+  <script src="assets/js/pwa.js" defer></script>
 </head>
 <body data-role="guest">
   <!-- Inline icon sprite (kept local so icons render instantly) -->
@@ -222,7 +222,7 @@
     <section id="landing" class="landing" aria-labelledby="landing-title">
       <div class="landing-card">
         <div class="landing-brand" aria-label="Waypoint Maps">
-          <img class="landing-brand-mark" src="icons/icon.svg" alt="" width="42" height="42">
+          <img class="landing-brand-mark" src="assets/icons/icon.svg" alt="" width="42" height="42">
           <span class="landing-brand-name">Waypoint</span>
         </div>
 
@@ -245,7 +245,7 @@
     <!-- Brand + search -->
     <header class="top-dock">
       <div class="brand" aria-label="Waypoint Maps">
-        <img class="brand-mark" src="icons/icon.svg" alt="" width="36" height="36">
+        <img class="brand-mark" src="assets/icons/icon.svg" alt="" width="36" height="36">
         <span class="brand-name">Waypoint</span>
       </div>
 
@@ -412,7 +412,7 @@
       </div>
     </aside>
 
-    <!-- Live buses + driver dashboard panel (filled in by js/tracking.js) -->
+    <!-- Live buses + driver dashboard panel (filled in by assets/js/tracking.js) -->
     <aside id="tracking-panel" class="tracking-panel" aria-labelledby="tracking-title" aria-hidden="true" inert>
       <div class="panel-head">
         <div class="panel-heading">

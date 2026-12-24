@@ -3308,7 +3308,7 @@
     }
   }
 
-  // Small bridge for js/tracking.js (live buses, driver dashboard, account chip).
+  // Small bridge for assets/js/tracking.js (live buses, driver dashboard, account chip).
   window.WaypointMapBridge = {
     map,
     L,
