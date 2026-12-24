@@ -1,5 +1,5 @@
-/* ==========================================================================
-   Waypoint Maps — service worker (PWA)
+﻿/* ==========================================================================
+   Waypoint Maps â€” service worker (PWA)
    Caches the app shell for fast launches and offline access. Live data
    (Firebase, map tiles, /api requests, geolocation) always goes to the network.
    ========================================================================== */
@@ -10,14 +10,14 @@ const CACHE_PREFIX = 'waypoint-pwa-';
 const CACHE_VERSION = 'v5';
 const STATIC_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}-static`;
 const PAGE_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}-pages`;
-const OFFLINE_URL = new URL('./html/offline.html', self.registration.scope).href;
+const OFFLINE_URL = new URL('./pages/offline.html', self.registration.scope).href;
 
 const PRECACHE_URLS = [
   './',
   './index.html',
-  './html/login.html',
-  './html/signup.html',
-  './html/offline.html',
+  './pages/login.html',
+  './pages/signup.html',
+  './pages/offline.html',
   './manifest.webmanifest',
   './assets/css/styles.css',
   './assets/css/auth.css',
@@ -73,8 +73,8 @@ self.addEventListener('activate', (event) => {
 
 function normalizePagePath(pathname) {
   if (pathname === '/' || pathname === '') return '/index.html';
-  if (pathname === '/login') return '/html/login.html';
-  if (pathname === '/signup') return '/html/signup.html';
+  if (pathname === '/login') return ./pages/login.html';
+  if (pathname === '/signup') return ./pages/signup.html';
   return pathname;
 }
 
