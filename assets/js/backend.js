@@ -82,9 +82,9 @@
   }
 
   function validatePlateNumber(value) {
-    const plate = normalizePlate(value);
-    if (!/^[A-Z0-9][A-Z0-9 -]{2,13}[A-Z0-9]$/.test(plate) || (plate.match(/[A-Z0-9]/g) || []).length < 3) {
-      throw makeError('Enter a valid bus plate number (4–15 characters: letters, numbers, spaces or hyphens).', 400, 'INVALID_PLATE');
+    const plate = String(value || '').trim();
+    if (plate.length < 4 || plate.length > 15) {
+      throw makeError('Bus plate number must be 4–15 characters.', 400, 'INVALID_PLATE');
     }
     return plate;
   }

@@ -15,7 +15,8 @@
 
   const EMAIL_RE = /^[A-Za-z0-9._%+-]+@gmail\.com$/;
   const PASSWORD_RE = /^.{7}$/;
-  const PLATE_RE = /^[A-Z0-9][A-Z0-9 -]{2,13}[A-Z0-9]$/;
+  // Plate number: 4-15 characters, any mix of letters (uppercase/lowercase), numbers, spaces, hyphens.
+  // No regex restriction — any input is accepted as long as it meets the length check on the server.
 
   const els = {
     submit: document.getElementById('auth-submit'),
@@ -299,8 +300,8 @@
 
     if (values.role === 'driver') {
       if (!values.plate) fail('plate', 'Enter your Bus Plate ID Number.');
-      else if (!PLATE_RE.test(values.plate) || (values.plate.match(/[A-Z0-9]/g) || []).length < 3) {
-        fail('plate', 'Enter a valid Bus Plate ID Number (4–15 characters: letters, numbers, spaces or hyphens).');
+      else if (values.plate.length < 4 || values.plate.length > 15) {
+        fail('plate', 'Bus Plate ID Number must be 4–15 characters.');
       }
     }
 
@@ -473,8 +474,8 @@
             focusPlateField();
             return;
           }
-          if (!PLATE_RE.test(plate) || (plate.match(/[A-Z0-9]/g) || []).length < 3) {
-            setFieldError('plate', 'Enter a valid Bus Plate Number (4–15 characters: letters, numbers, spaces or hyphens).');
+          if (!plate || plate.length < 4 || plate.length > 15) {
+            setFieldError('plate', 'Bus Plate ID Number must be 4–15 characters.');
             focusPlateField();
             return;
           }
