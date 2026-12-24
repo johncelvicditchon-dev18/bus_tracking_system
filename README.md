@@ -69,6 +69,17 @@ Firebase uses **Cloud Firestore** for durable, organized documents and **Realtim
 - **Going offline** — switching OFF TRAVEL or signing out sets `travelActive` to `false` in both Firestore and Realtime Database; Realtime Database `onDisconnect` handlers also set `liveDrivers/{uid}/travelActive` to `false` if the connection drops. A driver is shown as ON TRAVEL only while `travelActive` is `true` and the last update is less than two minutes old; otherwise passengers see OFF TRAVEL.
 - `js/firebase-config.js` holds the public web-app config (it is normal for this to be visible in client code; security comes from Authentication plus Firestore rules and Realtime Database rules). Set `window.WAYPOINT_FIREBASE_CONFIG = null` there to disable Firebase and use the fallbacks below.
 
+### Progressive Web App (PWA)
+
+Waypoint Maps is installable on Android, iOS, and desktop browsers:
+
+- `manifest.webmanifest` defines the standalone app name, theme colors, icons, and shortcuts to **Sign in** and **Create account**.
+- `sw.js` caches the app shell (`index.html`, `login.html`, `signup.html`, CSS, JS, vendor libraries, and icons) for fast launches and an offline fallback page (`offline.html`). Live data — Firebase, map tiles, `/api` requests, and geolocation — always goes to the network.
+- `js/pwa.js` registers the service worker and shows an **Install app** button when the browser fires `beforeinstallprompt`.
+- `icons/` contains the SVG, 192px/512px, maskable, and Apple touch icons.
+
+Service workers require **HTTPS** or `localhost`. When deploying, serve the site over HTTPS so installation and offline caching work.
+
 ### Fallback: bundled Node account + live tracking server
 
 Used automatically when Firebase is disabled or its SDK cannot be loaded. Requires Node.js 18 or newer. No `npm install` is needed — `server.js` uses only Node's built-in modules.
@@ -161,6 +172,10 @@ map/
 ├── firestore.rules         Firebase Cloud Firestore security rules (publish before use)
 ├── database.rules.json     Firebase Realtime Database security rules (publish before use)
 ├── firebase.json           Firebase CLI config (`firebase deploy --only firestore:rules,database`)
+├── manifest.webmanifest    PWA manifest (standalone display, icons, shortcuts)
+├── sw.js                   Service worker: app-shell cache + offline fallback
+├── offline.html            Offline fallback page served by the service worker
+├── icons/                  PWA icons (SVG, 192/512 PNG, maskable, Apple touch)
 ├── server.js               Optional zero-dependency Node fallback server: static files, account API, live buses, SSE
 ├── api/
 │   └── health              Static probe answered by server.js at `/api/health`; on plain static hosts it returns `waypoint-static` so the app switches to demo mode without a console error
@@ -174,7 +189,8 @@ map/
 │   ├── firebase-config.js  Firebase web app config + pinned SDK version (loaded before backend.js)
 │   ├── backend.js          Account + live bus adapter (Firebase Auth + Firestore + Realtime Database, Node API client, or browser-local demo store)
 │   ├── auth.js             Login and sign-up form validation, Google sign-in button, session banner
-│   └── tracking.js         Account chip, live bus list + driver travel status, driver ON/OFF TRAVEL switch, GPS sharing
+│   ├── tracking.js         Account chip, live bus list + driver travel status, driver ON/OFF TRAVEL switch, GPS sharing
+│   └── pwa.js              Service worker registration + install prompt button
 ├── vendor/
 │   ├── leaflet/            Leaflet 1.9.4 JS, CSS, images, license
 │   └── maplibre/           MapLibre GL JS 5, Leaflet-MapLibre plugin, CSS, licenses

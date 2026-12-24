@@ -4,10 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#2563eb">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Waypoint">
   <meta name="description" content="Waypoint Maps — track live buses in real time. Sign in as a passenger to follow running buses or as a driver to share your route.">
   <title>Waypoint Maps — Live Bus Tracking</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%232563eb'/%3E%3Cpath d='M32 53s17-14 17-28a17 17 0 1 0-34 0c0 14 17 28 17 28Z' fill='%23fff'/%3E%3Ccircle cx='32' cy='25' r='6' fill='%232563eb'/%3E%3C/svg%3E">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -21,6 +28,7 @@
   <script src="js/backend.js" defer></script>
   <script src="js/app.js" defer></script>
   <script src="js/tracking.js" defer></script>
+  <script src="js/pwa.js" defer></script>
 </head>
 <body data-role="guest">
   <!-- Inline icon sprite (kept local so icons render instantly) -->
@@ -85,6 +93,7 @@
       <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
       <symbol id="i-directions" viewBox="0 0 24 24"><path d="M5 20V11a4 4 0 0 1 4-4h10"/><path d="m15 3 4 4-4 4"/></symbol>
       <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 20h16"/></symbol>
       <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
       <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 5.2-8 12-8 12S4 15.2 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/></symbol>
       <symbol id="i-crosshair" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></symbol>
@@ -225,6 +234,10 @@
           <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
         </a>
         <p class="landing-footnote">Sign in or create an account to continue</p>
+        <button type="button" class="pwa-install landing-install" data-pwa-install hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>
+          <span>Install app</span>
+        </button>
       </div>
     </section>
 

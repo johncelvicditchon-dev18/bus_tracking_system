@@ -5,16 +5,19 @@
 
 body.auth-page {
   height: auto;
+  min-height: 100vh;
   min-height: 100dvh;
   overflow-x: hidden;
   overflow-y: auto;
   background: #eef3fb;
   color: var(--ink);
+  -webkit-text-size-adjust: 100%;
 }
 
 .auth-shell {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  min-height: 100vh;
   min-height: 100dvh;
 }
 
@@ -249,7 +252,11 @@ body.auth-page {
   align-items: center;
   justify-content: center;
   gap: 16px;
-  padding: 28px 18px 34px;
+  padding:
+    max(28px, env(safe-area-inset-top))
+    max(18px, env(safe-area-inset-right))
+    max(34px, env(safe-area-inset-bottom))
+    max(18px, env(safe-area-inset-left));
   background:
     radial-gradient(560px 320px at 100% 0%, rgba(37, 99, 235, 0.09), transparent 70%),
     radial-gradient(480px 320px at 0% 100%, rgba(15, 157, 118, 0.07), transparent 70%),
@@ -399,12 +406,15 @@ body.auth-page {
 /* Form fields */
 .auth-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 15px;
 }
 
 .auth-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
+  min-width: 0;
 }
 
 .auth-field > label,
@@ -433,6 +443,7 @@ body.auth-page {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   height: 50px;
   padding: 0 8px 0 13px;
   border-radius: 14px;
@@ -547,7 +558,7 @@ body.auth-page {
 
 .role-options {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -668,6 +679,7 @@ body.auth-page {
 /* Driver-only details (revealed when "Bus driver" is selected) */
 .auth-driver-box {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 11px;
   padding: 12px 13px 13px;
   border-radius: 16px;
@@ -1002,7 +1014,7 @@ body.auth-page {
 @media (max-width: 979px) {
   .auth-panel {
     justify-content: flex-start;
-    padding-top: 26px;
+    padding-top: max(26px, env(safe-area-inset-top));
   }
 
   .auth-card {
@@ -1017,8 +1029,16 @@ body.auth-page {
 
 @media (max-width: 520px) {
   .auth-panel {
-    padding: 16px 12px 24px;
+    padding:
+      max(16px, env(safe-area-inset-top))
+      max(12px, env(safe-area-inset-right))
+      max(24px, env(safe-area-inset-bottom))
+      max(12px, env(safe-area-inset-left));
     gap: 12px;
+  }
+
+  .auth-input-shell input {
+    font-size: 16px;
   }
 
   .auth-card {
@@ -1031,7 +1051,7 @@ body.auth-page {
   }
 
   .role-options {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .role-option-body {

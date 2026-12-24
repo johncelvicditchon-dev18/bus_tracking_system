@@ -410,9 +410,62 @@ body[data-role="guest"] .leaflet-control-container {
   font-weight: 600;
 }
 
+/* PWA install button (shown only when the browser offers installation) */
+.pwa-install {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 16px;
+  border-radius: 13px;
+  border: 1px solid rgba(37, 99, 235, 0.18);
+  background: rgba(239, 245, 255, 0.92);
+  color: var(--accent-strong);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  touch-action: manipulation;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+}
+
+.pwa-install .icon {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.2;
+}
+
+.pwa-install:hover {
+  background: #e3eeff;
+  border-color: rgba(37, 99, 235, 0.3);
+}
+
+.pwa-install:active {
+  transform: scale(0.98);
+}
+
+.pwa-install:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 3px;
+}
+
+.landing-install {
+  margin-top: 14px;
+}
+
+.auth-install {
+  display: flex;
+  width: 100%;
+  margin-top: 12px;
+}
+
 @media (max-width: 560px) {
   .landing {
-    padding: 16px;
+    padding:
+      max(16px, env(safe-area-inset-top))
+      max(16px, env(safe-area-inset-right))
+      max(16px, env(safe-area-inset-bottom))
+      max(16px, env(safe-area-inset-left));
   }
 
   .landing-card {
@@ -2299,10 +2352,11 @@ body[data-role="guest"] .leaflet-control-container {
 
 @media (max-width: 760px) {
   .top-dock {
-    top: 10px;
-    left: 10px;
+    top: max(10px, env(safe-area-inset-top));
+    left: max(10px, env(safe-area-inset-left));
+    right: max(10px, env(safe-area-inset-right));
     gap: 8px;
-    width: calc(100vw - 20px);
+    width: auto;
   }
 
   .brand {
@@ -2349,7 +2403,11 @@ body[data-role="guest"] .leaflet-control-container {
 
   .search-input {
     padding: 0 4px;
-    font-size: 14px;
+    font-size: 16px;
+  }
+
+  .field-input {
+    font-size: 16px;
   }
 
   .search-clear {
@@ -2371,8 +2429,8 @@ body[data-role="guest"] .leaflet-control-container {
   }
 
   .basemap-switch {
-    top: 68px;
-    right: 10px;
+    top: calc(68px + env(safe-area-inset-top));
+    right: max(10px, env(safe-area-inset-right));
   }
 
   .basemap-btn {
@@ -2389,8 +2447,8 @@ body[data-role="guest"] .leaflet-control-container {
   }
 
   .map-actions {
-    top: 122px;
-    right: 10px;
+    top: calc(122px + env(safe-area-inset-top));
+    right: max(10px, env(safe-area-inset-right));
     bottom: auto;
     gap: 7px;
   }
@@ -2416,9 +2474,9 @@ body[data-role="guest"] .leaflet-control-container {
   }
 
   .map-hint {
-    top: 122px;
-    left: 10px;
-    right: 64px;
+    top: calc(122px + env(safe-area-inset-top));
+    left: max(10px, env(safe-area-inset-left));
+    right: calc(64px + env(safe-area-inset-right));
     max-width: none;
     transform: none;
     gap: 8px;
@@ -2437,9 +2495,9 @@ body[data-role="guest"] .leaflet-control-container {
   }
 
   .toast {
-    top: 122px;
-    left: 10px;
-    right: 64px;
+    top: calc(122px + env(safe-area-inset-top));
+    left: max(10px, env(safe-area-inset-left));
+    right: calc(64px + env(safe-area-inset-right));
     max-width: none;
     transform: none;
     animation-name: toastInMobile;
@@ -2467,8 +2525,8 @@ body[data-role="guest"] .leaflet-control-container {
 
   .directions-panel {
     top: auto;
-    left: 8px;
-    right: 8px;
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
     bottom: max(8px, env(safe-area-inset-bottom));
     width: auto;
     max-height: min(56dvh, 530px);
@@ -2535,7 +2593,7 @@ body[data-role="guest"] .leaflet-control-container {
 
 @media (max-width: 380px) {
   .search-input {
-    font-size: 13px;
+    font-size: 16px;
   }
 
   .result-type {
@@ -2549,9 +2607,10 @@ body[data-role="guest"] .leaflet-control-container {
 
   .top-dock {
     gap: 6px;
-    width: calc(100vw - 16px);
-    left: 8px;
-    top: 8px;
+    width: auto;
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    top: max(8px, env(safe-area-inset-top));
   }
 
   .brand {
@@ -2564,20 +2623,20 @@ body[data-role="guest"] .leaflet-control-container {
   }
 
   .basemap-switch {
-    top: 62px;
-    right: 8px;
+    top: calc(62px + env(safe-area-inset-top));
+    right: max(8px, env(safe-area-inset-right));
   }
 
   .map-actions {
-    top: 116px;
-    right: 8px;
+    top: calc(116px + env(safe-area-inset-top));
+    right: max(8px, env(safe-area-inset-right));
   }
 
   .map-hint,
   .toast {
-    top: 116px;
-    left: 8px;
-    right: 60px;
+    top: calc(116px + env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
+    right: calc(60px + env(safe-area-inset-right));
   }
 
   .panel-head {
@@ -4143,8 +4202,8 @@ body[data-role="driver"] .role-dot {
 
   .tracking-panel {
     top: auto;
-    left: 8px;
-    right: 8px;
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
     bottom: max(8px, env(safe-area-inset-bottom));
     width: auto;
     max-height: min(62dvh, 560px);

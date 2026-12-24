@@ -4,10 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#2563eb">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Waypoint">
   <meta name="description" content="Sign in to Waypoint Maps with your Gmail address and password to track live buses or share your own bus trip.">
   <title>Sign in — Waypoint Maps</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%232563eb'/%3E%3Cpath d='M32 53s17-14 17-28a17 17 0 1 0-34 0c0 14 17 28 17 28Z' fill='%23fff'/%3E%3Ccircle cx='32' cy='25' r='6' fill='%232563eb'/%3E%3C/svg%3E">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -16,6 +23,7 @@
   <script src="js/firebase-config.js" defer></script>
   <script src="js/backend.js" defer></script>
   <script src="js/auth.js" defer></script>
+  <script src="js/pwa.js" defer></script>
 </head>
 <body class="auth-page" data-auth-page="login">
   <svg class="icon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
@@ -30,6 +38,7 @@
       <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5"/><path d="M12 17.2v.1"/></symbol>
       <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.8v.1"/></symbol>
       <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 20h16"/></symbol>
       <symbol id="i-directions" viewBox="0 0 24 24"><path d="M5 20V11a4 4 0 0 1 4-4h10"/><path d="m15 3 4 4-4 4"/></symbol>
       <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
       <symbol id="i-map" viewBox="0 0 24 24"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></symbol>
@@ -168,6 +177,11 @@
         </form>
 
         <p class="auth-switch">New to Waypoint? <a href="signup.html">Create an account</a></p>
+
+        <button type="button" class="pwa-install auth-install" data-pwa-install hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>
+          <span>Install Waypoint app</span>
+        </button>
 
         <p id="auth-mode-note" class="auth-mode-note" hidden>
           <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
