@@ -3,8 +3,8 @@
    - Account chip (Sign in / signed-in user)
    - Passenger view: live list of running buses + live markers on the map
    - Driver view: bus plate number setup, start/end travel, GPS sharing
-   Works on top of js/backend.js (Node API or browser-local demo store) and
-   the small bridge exposed by js/app.js.
+   Works on top of js/backend.js (Firebase, Node API or browser-local demo
+   store) and the small bridge exposed by js/app.js.
    ========================================================================== */
 
 (() => {
@@ -47,6 +47,9 @@
     busesList: $('#buses-list'),
     busesEmpty: $('#buses-empty'),
     busesEmptyRefresh: $('#buses-empty-refresh'),
+    driverDirectory: $('#driver-directory'),
+    driversList: $('#drivers-list'),
+    driversCount: $('#drivers-count'),
     driverAvatar: $('#driver-avatar'),
     driverName: $('#driver-name'),
     driverEmail: $('#driver-email'),
@@ -66,6 +69,7 @@
     travelPosition: $('#travel-position'),
     travelToggle: $('#travel-toggle'),
     travelToggleLabel: $('#travel-toggle-label'),
+    travelToggleHint: $('#travel-toggle-hint'),
     footerEmail: $('#tracking-account-email'),
     signOutBtn: $('#sign-out-btn')
   };
@@ -75,11 +79,14 @@
   const state = {
     user: null,
     buses: [],
+    drivers: [],
     busMarkers: new Map(),
     listItems: new Map(),
+    driverItems: new Map(),
     panelOpen: false,
     liveStarted: false,
     busUnsubscribe: null,
+    driverUnsubscribe: null,
     pollTimer: null,
     clockTimer: null,
     refreshing: false,
@@ -259,6 +266,7 @@
       renderDriverView();
     } else {
       renderBusList();
+      renderDriverList();
       updatePassengerSummary();
     }
   }
@@ -326,15 +334,34 @@
     }
   }
 
+  function applyDrivers(list) {
+    if (!state.user) return;
+    state.drivers = (Array.isArray(list) ? list : [])
+      .filter((driver) => driver && driver.id && driver.plateNumber)
+      .map((driver) => ({
+        id: String(driver.id),
+        driverName: String(driver.driverName || 'Unknown driver'),
+        plateNumber: String(driver.plateNumber || 'Bus'),
+        travelActive: driver.travelActive === true,
+        updatedAt: Number(driver.updatedAt) || 0
+      }));
+    if (isPassenger()) renderDriverList();
+  }
+
   function clearBuses() {
     state.buses = [];
+    state.drivers = [];
     state.busMarkers.forEach((entry) => {
       layers.buses.removeLayer(entry.marker);
     });
     state.busMarkers.clear();
     state.listItems.forEach((item) => item.root.remove());
     state.listItems.clear();
+    state.driverItems.forEach((item) => item.root.remove());
+    state.driverItems.clear();
     if (els.busesList) els.busesList.replaceChildren();
+    if (els.driversList) els.driversList.replaceChildren();
+    if (els.driverDirectory) els.driverDirectory.hidden = true;
     if (els.busesBadge) els.busesBadge.hidden = true;
     els.busesBtn.classList.remove('has-buses');
   }
@@ -344,11 +371,18 @@
     state.refreshing = true;
     if (manual && els.busesRefresh) els.busesRefresh.classList.add('is-spinning');
     try {
-      const buses = await Backend.getBuses();
+      const [busesResult, driversResult] = await Promise.allSettled([
+        Backend.getBuses(),
+        typeof Backend.getDrivers === 'function' ? Backend.getDrivers() : Promise.resolve(null)
+      ]);
+      if (busesResult.status === 'rejected') throw busesResult.reason;
       if (!state.user) return;
       state.lastRefreshAt = Date.now();
       state.refreshFailed = false;
-      applyBuses(buses);
+      applyBuses(busesResult.value);
+      if (driversResult.status === 'fulfilled' && Array.isArray(driversResult.value)) {
+        applyDrivers(driversResult.value);
+      }
     } catch (error) {
       if (!state.user) return;
       state.refreshFailed = true;
@@ -372,9 +406,18 @@
         applyBuses(buses);
       });
     }
+    if (typeof Backend.subscribeDrivers === 'function') {
+      state.driverUnsubscribe = Backend.subscribeDrivers((drivers) => {
+        if (!state.user) return;
+        applyDrivers(drivers);
+      });
+    }
     refreshBuses();
 
-    const interval = Backend.getMode() === 'server' ? 12000 : 4000;
+    // Firebase Realtime Database pushes changes live, so polling is only a
+    // slow safety net there; server mode polls every 12s, local demo every 4s.
+    const mode = Backend.getMode();
+    const interval = mode === 'firebase' ? 30000 : (mode === 'server' ? 12000 : 4000);
     state.pollTimer = window.setInterval(() => {
       if (!document.hidden && state.user) refreshBuses();
     }, interval);
@@ -395,6 +438,14 @@
       }
       state.busUnsubscribe = null;
     }
+    if (state.driverUnsubscribe) {
+      try {
+        state.driverUnsubscribe();
+      } catch (error) {
+        // ignore unsubscribe errors
+      }
+      state.driverUnsubscribe = null;
+    }
     if (state.pollTimer !== null) {
       window.clearInterval(state.pollTimer);
       state.pollTimer = null;
@@ -405,6 +456,10 @@
   function tickClocks() {
     const now = Date.now();
     state.listItems.forEach((item) => {
+      const updatedAt = Number(item.updated.dataset.updatedAt);
+      if (updatedAt > 0) item.updated.textContent = `Updated ${formatRelative(updatedAt, now)}`;
+    });
+    state.driverItems.forEach((item) => {
       const updatedAt = Number(item.updated.dataset.updatedAt);
       if (updatedAt > 0) item.updated.textContent = `Updated ${formatRelative(updatedAt, now)}`;
     });
@@ -440,7 +495,7 @@
     const head = el('div', 'popup-head');
     const eyebrow = el('span', 'popup-eyebrow popup-eyebrow--green');
     eyebrow.appendChild(iconSvg('bus'));
-    eyebrow.appendChild(document.createTextNode(' Live bus'));
+    eyebrow.appendChild(document.createTextNode(' ON TRAVEL'));
     const title = el('h3', 'popup-title');
     head.append(eyebrow, title);
 
@@ -618,7 +673,13 @@
     iconWrap.appendChild(iconSvg('bus'));
 
     const text = el('span', 'bus-item-text');
+    const head = el('span', 'bus-item-head');
     const plate = el('strong', 'bus-item-plate');
+    const status = el('span', 'status-chip status-chip--on');
+    const statusDot = el('span', 'status-chip-dot');
+    statusDot.setAttribute('aria-hidden', 'true');
+    status.append(statusDot, document.createTextNode('ON TRAVEL'));
+    head.append(plate, status);
     const driver = el('span', 'bus-item-driver');
     const meta = el('span', 'bus-item-meta');
     const speed = el('span', 'bus-item-speed');
@@ -626,7 +687,7 @@
     dot.setAttribute('aria-hidden', 'true');
     const updated = el('span', 'bus-item-updated');
     meta.append(speed, dot, updated);
-    text.append(plate, driver, meta);
+    text.append(head, driver, meta);
     main.append(iconWrap, text);
 
     const side = el('div', 'bus-item-side');
@@ -638,7 +699,7 @@
     side.appendChild(directionsBtn);
 
     root.append(main, side);
-    return { root, main, plate, driver, speed, dot, updated, directionsBtn };
+    return { root, main, plate, status, driver, speed, dot, updated, directionsBtn };
   }
 
   function updateBusItem(item, bus, now) {
@@ -652,7 +713,7 @@
     item.speed.textContent = formatSpeed(bus.speed);
     item.updated.dataset.updatedAt = String(bus.updatedAt || 0);
     item.updated.textContent = `Updated ${formatRelative(bus.updatedAt, now)}`;
-    item.main.setAttribute('aria-label', `Show bus ${plate} on the map`);
+    item.main.setAttribute('aria-label', `Show bus ${plate} on the map. Driver is ON TRAVEL.`);
     item.directionsBtn.setAttribute('aria-label', `Directions to bus ${plate}`);
   }
 
@@ -708,10 +769,128 @@
     if (!state.lastRefreshAt) {
       els.busesSummary.textContent = 'Connecting…';
     } else if (count === 0) {
-      els.busesSummary.textContent = 'Waiting for a driver to start travel';
+      els.busesSummary.textContent = 'No driver is ON TRAVEL right now';
     } else {
       els.busesSummary.textContent = count === 1 ? '1 bus on the road' : `${count} buses on the road`;
     }
+  }
+
+  /* ------------------------------------------------------------------------
+     Passenger view: driver travel status (ON TRAVEL / OFF TRAVEL)
+     ------------------------------------------------------------------------ */
+
+  function createDriverItem(driver) {
+    const root = el('div', 'driver-item');
+    root.setAttribute('role', 'listitem');
+    root.dataset.driverId = driver.id;
+
+    const main = el('button', 'driver-item-main');
+    main.type = 'button';
+    main.dataset.driverAction = 'focus';
+
+    const avatar = el('span', 'driver-item-avatar');
+    avatar.setAttribute('aria-hidden', 'true');
+
+    const text = el('span', 'driver-item-text');
+    const name = el('strong', 'driver-item-name');
+    const meta = el('span', 'driver-item-meta');
+    meta.appendChild(iconSvg('bus'));
+    const plate = el('span', 'driver-item-plate');
+    const dot = el('span', 'bus-item-dot');
+    dot.setAttribute('aria-hidden', 'true');
+    const updated = el('span', 'driver-item-updated');
+    meta.append(plate, dot, updated);
+    text.append(name, meta);
+
+    const status = el('span', 'status-chip');
+    const statusDot = el('span', 'status-chip-dot');
+    statusDot.setAttribute('aria-hidden', 'true');
+    const statusText = el('span', 'status-chip-text');
+    status.append(statusDot, statusText);
+
+    main.append(avatar, text, status);
+    root.append(main);
+    return { root, main, avatar, name, plate, updated, status, statusText };
+  }
+
+  function updateDriverItem(item, driver, now) {
+    const active = driver.travelActive === true;
+    const name = driver.driverName || 'Unknown driver';
+    const plate = driver.plateNumber || '—';
+
+    item.root.classList.toggle('is-on', active);
+    item.root.classList.toggle('is-off', !active);
+    item.avatar.textContent = initialsOf(name);
+    item.name.textContent = name;
+    item.plate.textContent = `Bus ${plate}`;
+    item.updated.dataset.updatedAt = String(driver.updatedAt || 0);
+    item.updated.textContent = driver.updatedAt > 0
+      ? `Updated ${formatRelative(driver.updatedAt, now)}`
+      : 'Not updated yet';
+    item.status.classList.toggle('status-chip--on', active);
+    item.status.classList.toggle('status-chip--off', !active);
+    item.statusText.textContent = active ? 'ON TRAVEL' : 'OFF TRAVEL';
+    item.main.disabled = !active;
+    item.main.setAttribute(
+      'aria-label',
+      active
+        ? `Driver ${name}, bus ${plate}, ON TRAVEL. Show bus on the map.`
+        : `Driver ${name}, bus ${plate}, OFF TRAVEL.`
+    );
+    item.main.title = active ? 'Show this bus on the map' : 'This driver is currently OFF TRAVEL';
+  }
+
+  function renderDriverList() {
+    if (!isPassenger() || !els.driversList || !els.driverDirectory) return;
+    const drivers = state.drivers;
+    const now = Date.now();
+    const seen = new Set();
+
+    drivers.forEach((driver) => {
+      seen.add(driver.id);
+      let item = state.driverItems.get(driver.id);
+      if (!item) {
+        item = createDriverItem(driver);
+        state.driverItems.set(driver.id, item);
+        els.driversList.appendChild(item.root);
+      }
+      updateDriverItem(item, driver, now);
+    });
+
+    Array.from(state.driverItems.keys()).forEach((id) => {
+      if (seen.has(id)) return;
+      const item = state.driverItems.get(id);
+      item.root.remove();
+      state.driverItems.delete(id);
+    });
+
+    drivers.forEach((driver, index) => {
+      const item = state.driverItems.get(driver.id);
+      if (!item) return;
+      const current = els.driversList.children[index];
+      if (current !== item.root) els.driversList.insertBefore(item.root, current || null);
+    });
+
+    const count = drivers.length;
+    els.driverDirectory.hidden = count === 0;
+    if (els.driversCount) {
+      els.driversCount.textContent = count === 1 ? '1 driver' : `${count} drivers`;
+    }
+  }
+
+  function handleDriverListClick(event) {
+    const button = event.target.closest('[data-driver-action]');
+    if (!button || !els.driversList || !els.driversList.contains(button)) return;
+    const item = button.closest('.driver-item');
+    if (!item) return;
+    const driver = state.drivers.find((entry) => entry.id === item.dataset.driverId);
+    if (!driver || !driver.travelActive) return;
+    const bus = state.buses.find((entry) => entry.id === driver.id);
+    if (!bus) {
+      showToast(`Bus ${driver.plateNumber} is ON TRAVEL but has not shared a GPS position yet.`, 'info');
+      return;
+    }
+    focusBus(bus);
   }
 
   function handleBusListClick(event) {
@@ -916,7 +1095,7 @@
     try {
       await Backend.sendLocation(fix);
     } catch (error) {
-      if (error && (error.status === 401 || error.status === 409)) {
+      if (error && (error.status === 401 || error.status === 409 || error.code === 'PERMISSION_DENIED')) {
         travel.inFlight = false;
         handleTravelLost(error);
         return;
@@ -942,9 +1121,9 @@
   async function startTravel() {
     if (!isDriver() || travel.active || travel.starting || travel.ending) return;
     if (!state.user.busPlateNumber) {
-      setPlateError('Save your bus plate number before starting travel.');
+      setPlateError('Save your Bus Plate ID Number before switching ON TRAVEL.');
       els.plateInput.focus();
-      showToast('Save your bus plate number before starting travel.', 'error');
+      showToast('Save your Bus Plate ID Number before switching ON TRAVEL.', 'error');
       return;
     }
     if (!ensureGeolocation()) return;
@@ -968,7 +1147,7 @@
       travel.error = '';
       startWatching();
       renderDriverView();
-      showToast('Travel started. Passengers can now see your bus on the map.', 'success');
+      showToast('ON TRAVEL. Passengers can now see your bus on the map.', 'success');
       refreshBuses();
     } catch (error) {
       travel.starting = false;
@@ -995,7 +1174,7 @@
       const updated = await Backend.setTravel(false);
       if (updated && state.user) state.user = updated;
       travel.error = '';
-      if (!silent) showToast('Travel ended. Your bus is now offline.', 'success');
+      if (!silent) showToast('OFF TRAVEL. Your bus is now hidden from passengers.', 'success');
     } catch (error) {
       if (!silent) {
         showToast(
@@ -1078,23 +1257,27 @@
     updatePlateControls();
 
     let stateName = 'idle';
-    let title = 'Not sharing';
-    let text = 'Save your bus plate number above, then start travel.';
+    let title = 'OFF TRAVEL';
+    let text = 'Save your Bus Plate ID Number above, then switch ON TRAVEL when you begin your route.';
 
     if (travel.starting) {
       stateName = 'starting';
-      title = 'Starting travel…';
+      title = 'Switching ON TRAVEL…';
       text = 'Requesting your device location. Allow the browser prompt if it appears.';
     } else if (travel.active) {
       stateName = 'live';
-      title = "You're live";
-      text = travel.error || `Passengers can see Bus ${user.busPlateNumber || ''} on the map. Sharing GPS from this device.`;
+      title = 'ON TRAVEL';
+      text = travel.error || `Passengers see Bus ${user.busPlateNumber || ''} as ON TRAVEL on the map. Sharing GPS from this device.`;
+    } else if (travel.ending) {
+      stateName = 'starting';
+      title = 'Switching OFF TRAVEL…';
+      text = 'Updating your status for passengers.';
     } else if (travel.error) {
       stateName = 'error';
       title = 'Sharing stopped';
       text = travel.error;
     } else if (user.busPlateNumber) {
-      text = 'Start travel when you begin your route. Passengers will see your bus appear right away.';
+      text = `You are OFF TRAVEL. Switch ON TRAVEL when you begin your route and passengers will see Bus ${user.busPlateNumber} live.`;
     }
 
     els.travelStatus.dataset.state = stateName;
@@ -1112,32 +1295,50 @@
     }
 
     const button = els.travelToggle;
-    const activeStyle = travel.active && !travel.starting;
-    button.classList.toggle('btn--stop', activeStyle);
-    button.classList.toggle('btn--primary', !activeStyle);
-    button.classList.toggle('is-loading', travel.starting);
-    button.setAttribute('aria-busy', travel.starting ? 'true' : 'false');
-    button.disabled = travel.starting || travel.ending || (!travel.active && !user.busPlateNumber);
-    els.travelToggleLabel.textContent = travel.starting ? 'Starting travel…' : travel.active ? 'End travel' : 'Start travel';
-    button.title = !travel.active && !user.busPlateNumber ? 'Save your bus plate number first' : '';
+    const isOn = travel.active && !travel.ending;
+    const busy = travel.starting || travel.ending;
+    button.classList.toggle('is-on', isOn);
+    button.classList.toggle('is-loading', busy);
+    button.setAttribute('aria-checked', isOn ? 'true' : 'false');
+    button.setAttribute('aria-busy', busy ? 'true' : 'false');
+    button.disabled = busy || (!travel.active && !user.busPlateNumber);
+    if (els.travelToggleLabel) {
+      els.travelToggleLabel.textContent = travel.starting
+        ? 'Switching ON…'
+        : travel.ending
+          ? 'Switching OFF…'
+          : isOn ? 'ON TRAVEL' : 'OFF TRAVEL';
+    }
+    if (els.travelToggleHint) {
+      els.travelToggleHint.textContent = !user.busPlateNumber && !travel.active
+        ? 'Save your Bus Plate ID Number first'
+        : travel.starting
+          ? 'Requesting GPS access from this device'
+          : travel.ending
+            ? 'Updating your status for passengers'
+            : isOn
+              ? 'Passengers can see your bus on the map'
+              : 'Toggle on when you start your route';
+    }
+    button.title = !travel.active && !user.busPlateNumber ? 'Save your Bus Plate ID Number first' : '';
   }
 
   async function handlePlateSubmit(event) {
     event.preventDefault();
     if (!isDriver() || state.plateSaving) return;
     if (travel.active || travel.starting || travel.ending) {
-      setPlateError('End your current travel before changing the bus plate number.');
+      setPlateError('Switch OFF TRAVEL before changing the Bus Plate ID Number.');
       return;
     }
     const plate = normalizePlate(els.plateInput.value);
     if (!PLATE_RE.test(plate) || (plate.match(/[A-Z0-9]/g) || []).length < 3) {
-      setPlateError('Enter a valid bus plate number (4–15 letters, numbers, spaces or hyphens).');
+      setPlateError('Enter a valid Bus Plate ID Number (4–15 letters, numbers, spaces or hyphens).');
       els.plateInput.focus();
       return;
     }
     if (state.user.busPlateNumber === plate) {
       hidePlateError();
-      showToast(`Bus plate number ${plate} is already saved.`, 'info');
+      showToast(`Bus Plate ID Number ${plate} is already saved.`, 'info');
       return;
     }
 
@@ -1149,10 +1350,10 @@
       if (!state.user) return;
       state.user = updated || { ...state.user, busPlateNumber: plate };
       els.plateInput.value = state.user.busPlateNumber || plate;
-      showToast(`Bus plate number saved: ${state.user.busPlateNumber || plate}.`, 'success');
+      showToast(`Bus Plate ID Number saved: ${state.user.busPlateNumber || plate}.`, 'success');
       refreshBuses();
     } catch (error) {
-      setPlateError((error && error.message) || 'Could not save the bus plate number. Please try again.');
+      setPlateError((error && error.message) || 'Could not save the Bus Plate ID Number. Please try again.');
     } finally {
       state.plateSaving = false;
       if (state.user) renderDriverView();
@@ -1227,6 +1428,7 @@
   if (els.busesRefresh) els.busesRefresh.addEventListener('click', () => refreshBuses({ manual: true }));
   if (els.busesEmptyRefresh) els.busesEmptyRefresh.addEventListener('click', () => refreshBuses({ manual: true }));
   els.busesList.addEventListener('click', handleBusListClick);
+  if (els.driversList) els.driversList.addEventListener('click', handleDriverListClick);
   els.signOutBtn.addEventListener('click', signOut);
 
   if (els.plateForm) els.plateForm.addEventListener('submit', handlePlateSubmit);
@@ -1254,15 +1456,29 @@
     if (state.user) refreshBuses();
   });
 
-  // Leaving the page ends travel on the server so the bus does not linger as "live".
+  // Leaving the page ends travel so the bus does not linger as "live".
   window.addEventListener('pagehide', () => {
-    if (!isDriver() || !travel.active || Backend.getMode() !== 'server') return;
-    if (typeof navigator.sendBeacon !== 'function') return;
-    try {
-      const blob = new Blob([JSON.stringify({ active: false })], { type: 'application/json' });
-      navigator.sendBeacon('api/driver/travel', blob);
-    } catch (error) {
-      // The server also retires buses that stop sending location updates.
+    if (!isDriver() || !travel.active) return;
+    const mode = Backend.getMode();
+    if (mode === 'server') {
+      if (typeof navigator.sendBeacon !== 'function') return;
+      try {
+        const blob = new Blob([JSON.stringify({ active: false })], { type: 'application/json' });
+        navigator.sendBeacon('api/driver/travel', blob);
+      } catch (error) {
+        // The server also retires buses that stop sending location updates.
+      }
+      return;
+    }
+    if (mode === 'firebase') {
+      // Firebase also runs the onDisconnect handlers registered when travel
+      // started, so the bus goes offline even if this request does not finish.
+      try {
+        const pending = Backend.setTravel(false);
+        if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+      } catch (error) {
+        // Passengers ignore buses that stop sending updates for two minutes.
+      }
     }
   });
 
@@ -1275,6 +1491,7 @@
       mode: Backend.getMode(),
       user: state.user,
       buses: state.buses.slice(),
+      drivers: state.drivers.slice(),
       panelOpen: state.panelOpen,
       travel: {
         active: travel.active,
@@ -1356,8 +1573,8 @@
         if (isDriver()) {
           showToast(
             user.busPlateNumber
-              ? `Driver dashboard ready for bus ${user.busPlateNumber}.`
-              : 'Set your bus plate number, then start travel when you are ready.',
+              ? `Driver dashboard ready for Bus ${user.busPlateNumber}. Switch ON TRAVEL when you begin your route.`
+              : 'Set your Bus Plate ID Number, then switch ON TRAVEL when you are ready.',
             user.busPlateNumber ? 'success' : 'info'
           );
         } else {

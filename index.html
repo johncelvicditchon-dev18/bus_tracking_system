@@ -17,6 +17,7 @@
   <script src="vendor/leaflet/leaflet.js" defer></script>
   <script src="vendor/maplibre/maplibre-gl.js" defer></script>
   <script src="vendor/maplibre/leaflet-maplibre-gl.js" defer></script>
+  <script src="js/firebase-config.js" defer></script>
   <script src="js/backend.js" defer></script>
   <script src="js/app.js" defer></script>
   <script src="js/tracking.js" defer></script>
@@ -273,11 +274,22 @@
               <svg class="icon"><use href="#i-bus"></use></svg>
             </span>
             <strong>No buses are running right now</strong>
-            <p>When a driver starts travel, their bus appears here and on the map automatically.</p>
+            <p>When a driver switches ON TRAVEL, their bus appears here and on the map automatically.</p>
             <button type="button" id="buses-empty-refresh" class="pill-button">
               <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
               Refresh
             </button>
+          </div>
+
+          <div id="driver-directory" class="driver-directory" hidden>
+            <div class="driver-directory-head">
+              <div>
+                <h3>Driver travel status</h3>
+                <p>Live ON TRAVEL / OFF TRAVEL status for every registered driver.</p>
+              </div>
+              <span id="drivers-count" class="driver-directory-count">0 drivers</span>
+            </div>
+            <div id="drivers-list" class="drivers-list" role="list" aria-label="Driver travel status"></div>
           </div>
         </section>
 
@@ -295,19 +307,19 @@
             <div class="driver-card-head">
               <span class="step-index" aria-hidden="true">1</span>
               <div>
-                <h3>Bus plate number</h3>
-                <p>Passengers see this plate next to your bus on the map.</p>
+                <h3>Bus Plate ID Number</h3>
+                <p>Linked to your driver account and shown to passengers next to your bus on the map.</p>
               </div>
             </div>
             <div class="plate-row">
               <div class="plate-input-shell">
                 <svg class="icon" aria-hidden="true"><use href="#i-bus"></use></svg>
-                <label class="sr-only" for="plate-input">Bus plate number</label>
+                <label class="sr-only" for="plate-input">Bus Plate ID Number</label>
                 <input id="plate-input" name="plate" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="15" placeholder="e.g. ABC 1234" aria-describedby="plate-hint plate-error">
               </div>
               <button type="submit" id="plate-save" class="btn btn--secondary">Save</button>
             </div>
-            <p id="plate-hint" class="field-hint">4–15 letters, numbers, spaces or hyphens. You can change it while travel is stopped.</p>
+            <p id="plate-hint" class="field-hint">4–15 letters, numbers, spaces or hyphens. You can change it while travel is off.</p>
             <p id="plate-error" class="inline-error" role="alert" hidden></p>
           </form>
 
@@ -315,8 +327,8 @@
             <div class="driver-card-head">
               <span class="step-index" aria-hidden="true">2</span>
               <div>
-                <h3>Share your travel</h3>
-                <p>Your device's GPS keeps your bus moving on the live map.</p>
+                <h3>Travel status</h3>
+                <p>Switch ON TRAVEL to share your bus and GPS with passengers in real time.</p>
               </div>
             </div>
 
@@ -335,11 +347,13 @@
               <div><dt>Position</dt><dd id="travel-position">—</dd></div>
             </dl>
 
-            <button type="button" id="travel-toggle" class="btn btn--primary btn--block">
-              <span class="spinner" aria-hidden="true"></span>
-              <svg class="icon btn-icon-start" aria-hidden="true"><use href="#i-play"></use></svg>
-              <svg class="icon btn-icon-stop" aria-hidden="true"><use href="#i-stop"></use></svg>
-              <span id="travel-toggle-label">Start travel</span>
+            <button type="button" id="travel-toggle" class="travel-switch" role="switch" aria-checked="false" aria-describedby="travel-status-text travel-toggle-hint">
+              <span class="spinner travel-switch-spinner" aria-hidden="true"></span>
+              <span class="travel-switch-text">
+                <span id="travel-toggle-label" class="travel-switch-state">OFF TRAVEL</span>
+                <span id="travel-toggle-hint" class="travel-switch-hint">Toggle on when you start your route</span>
+              </span>
+              <span class="travel-switch-track" aria-hidden="true"><span class="travel-switch-thumb"></span></span>
             </button>
           </div>
 

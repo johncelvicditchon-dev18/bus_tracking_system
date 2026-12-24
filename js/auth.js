@@ -1,7 +1,8 @@
 /* ==========================================================================
    Waypoint Maps — Login & Sign-up page logic
-   Works with js/backend.js against the bundled Node server or, when the API
-   is not reachable, the browser-local demo store.
+   Works with js/backend.js: Firebase Authentication (email/password +
+   Continue with Google) is the default, with the bundled Node server or the
+   browser-local demo store as fallbacks.
    ========================================================================== */
 
 (() => {
@@ -29,7 +30,10 @@
     sessionAvatar: document.getElementById('auth-session-avatar'),
     sessionName: document.getElementById('auth-session-name'),
     sessionDetail: document.getElementById('auth-session-detail'),
-    sessionSignout: document.getElementById('auth-session-signout')
+    sessionSignout: document.getElementById('auth-session-signout'),
+    googleWrap: document.getElementById('google-auth'),
+    googleBtn: document.getElementById('google-signin'),
+    googleLabel: document.getElementById('google-signin-label')
   };
 
   const fields = {};
@@ -115,6 +119,27 @@
     els.submit.classList.toggle('is-loading', loading);
     els.submit.setAttribute('aria-busy', loading ? 'true' : 'false');
     if (label) els.submitLabel.textContent = label;
+    if (els.googleBtn) els.googleBtn.disabled = loading;
+  }
+
+  function setGoogleLoading(loading) {
+    if (!els.googleBtn) return;
+    els.googleBtn.disabled = loading;
+    els.googleBtn.classList.toggle('is-loading', loading);
+    els.googleBtn.setAttribute('aria-busy', loading ? 'true' : 'false');
+    if (els.googleLabel) els.googleLabel.textContent = loading ? 'Connecting to Google…' : 'Continue with Google';
+  }
+
+  function googleBlockAllowed() {
+    if (!Backend || typeof Backend.signInWithGoogle !== 'function') return false;
+    if (Backend.getMode() !== 'firebase') return false;
+    if (page === 'signup' && selectedRole() === 'driver') return false;
+    return true;
+  }
+
+  function refreshGoogleBlock() {
+    if (!els.googleWrap) return;
+    els.googleWrap.hidden = !googleBlockAllowed();
   }
 
   function redirectToMap() {
@@ -167,6 +192,8 @@
           clearFieldError('plate');
         }
       }
+      // Google sign-up creates a passenger account; drivers use the form.
+      refreshGoogleBlock();
     });
   });
 
@@ -215,9 +242,9 @@
     }
 
     if (values.role === 'driver') {
-      if (!values.plate) fail('plate', 'Enter your bus plate number.');
+      if (!values.plate) fail('plate', 'Enter your Bus Plate ID Number.');
       else if (!PLATE_RE.test(values.plate) || (values.plate.match(/[A-Z0-9]/g) || []).length < 3) {
-        fail('plate', 'Enter a valid bus plate number (4–15 characters: letters, numbers, spaces or hyphens).');
+        fail('plate', 'Enter a valid Bus Plate ID Number (4–15 characters: letters, numbers, spaces or hyphens).');
       }
     }
 
@@ -314,20 +341,23 @@
       if (page === 'login') {
         await Backend.login({ email: values.email, password: values.password });
       } else {
-        await Backend.signup({
+        const created = await Backend.signup({
           name: values.name,
           email: values.email,
           password: values.password,
-          role: values.role
+          role: values.role,
+          plate: values.role === 'driver' ? values.plate : undefined
         });
-        if (values.role === 'driver') {
+        // Firebase links the Bus Plate ID during signup; the other backends
+        // save it in a second step right after the account is created.
+        if (values.role === 'driver' && (!created || created.busPlateNumber !== values.plate)) {
           try {
             await Backend.setBusPlate(values.plate);
           } catch (plateError) {
             try {
               window.sessionStorage.setItem(
                 'waypoint.flash',
-                `Your account was created, but the bus plate number was not saved: ${plateError.message} Set it in your driver dashboard.`
+                `Your account was created, but the Bus Plate ID Number was not saved: ${plateError.message} Set it in your driver dashboard.`
               );
             } catch (storageError) {
               // Ignore storage restrictions; the driver can still set the plate on the map.
@@ -342,6 +372,47 @@
       setLoading(false, page === 'login' ? 'Sign in' : 'Create account');
     }
   });
+
+  /* ------------------------------------------------------------------------
+     Continue with Google (Firebase Authentication, passenger accounts)
+     ------------------------------------------------------------------------ */
+
+  if (els.googleBtn) {
+    els.googleBtn.addEventListener('click', async () => {
+      if (busy) return;
+      if (!Backend || typeof Backend.signInWithGoogle !== 'function') {
+        showFormError('Google sign-in is not available right now. Reload the page and try again.');
+        return;
+      }
+      if (page === 'signup' && selectedRole() === 'driver') {
+        setRoleError('Drivers sign up with email, password and a Bus Plate ID Number. Choose Passenger to continue with Google, or fill in the driver form.');
+        return;
+      }
+
+      hideFormError();
+      busy = true;
+      els.submit.disabled = true;
+      setGoogleLoading(true);
+      try {
+        await Backend.init();
+        await Backend.signInWithGoogle();
+        redirectToMap();
+      } catch (error) {
+        const code = error && error.code;
+        if (code === 'POPUP_CLOSED') {
+          // The person closed the Google account chooser; no error banner needed.
+        } else if (code === 'INVALID_EMAIL' && fields.email) {
+          setFieldError('email', (error && error.message) || 'Use a Gmail address to continue with Google.');
+          fields.email.input.focus({ preventScroll: true });
+        } else {
+          showFormError((error && error.message) || 'Google sign-in could not be completed. Please try again.');
+        }
+        busy = false;
+        els.submit.disabled = false;
+        setGoogleLoading(false);
+      }
+    });
+  }
 
   /* ------------------------------------------------------------------------
      Existing session banner + backend mode note
@@ -391,6 +462,7 @@
       // Fall through: mode note stays hidden and requests will surface an error on submit.
     }
     if (Backend.getMode() === 'local' && els.modeNote) els.modeNote.hidden = false;
+    refreshGoogleBlock();
     await refreshSessionBanner();
     initialising = false;
   }

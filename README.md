@@ -2,7 +2,7 @@
 
 A standalone, responsive interactive map page built with **HTML, CSS, vanilla JavaScript, Leaflet 1.9.4, and MapLibre GL JS 5**. It opens on a Google Maps–style **satellite hybrid** view of Tangub City, Misamis Occidental, and can switch to a street map with building footprints, land use, and an OpenStreetMap tree overlay.
 
-It lives in its own folder and has no build step: Leaflet and MapLibre GL JS (with the Leaflet plugin) are self-hosted under `vendor/`, the map code is in `js/app.js`, and accounts + live bus tracking are handled by `js/backend.js`, `js/auth.js`, `js/tracking.js`, and an optional zero-dependency Node server (`server.js`).
+It lives in its own folder and has no build step: Leaflet and MapLibre GL JS (with the Leaflet plugin) are self-hosted under `vendor/`, the map code is in `js/app.js`, and accounts + live bus tracking are handled by **Firebase Authentication and Firebase Realtime Database** through `js/firebase-config.js`, `js/backend.js`, `js/auth.js`, and `js/tracking.js`. An optional zero-dependency Node server (`server.js`) and a browser-local demo store remain as fallbacks.
 
 ## Features
 
@@ -15,17 +15,52 @@ It lives in its own folder and has no build step: Leaflet and MapLibre GL JS (wi
 - **Driving directions** — search or pick an origin and destination on the map, view the route line with A/B markers, estimated driving time, and distance from OSRM, swap the points, retry failed requests, and clear the route.
 - **Responsive layout** — floating side panel on desktop/tablet; scrollable bottom sheet on phones, including 320px-wide screens and short landscape viewports.
 - **Accessible interactions** — visible labels, `aria-pressed`/`aria-live` states, keyboard-navigable result lists (arrow keys, Enter, Escape), focus styles, and reduced-motion support.
-- **Accounts (Gmail + password)** — separate `login.html` and `signup.html` pages. Only Gmail addresses (`@gmail.com`) are accepted; passwords need at least 8 characters with a letter and a number. Sign-up asks for a full name and a role: **passenger** or **bus driver**. The map itself stays public and fully usable without signing in.
-- **Live buses for passengers** — signed-in passengers get a **Live buses** button (with a running-bus count badge) and panel listing every active bus with its plate, driver, speed, and last update time. Buses appear as pulsing markers with plate labels on the map; each popup/list item offers **Directions to bus** and center-on-map.
-- **Driver dashboard** — signed-in drivers save a unique bus plate number (4–15 characters), then **Start travel** to share the device's real GPS position with passengers in real time (about every 2–3 seconds, with a heartbeat). Travel can be ended in one tap; ending travel, signing out, closing the tab, or losing GPS stops sharing and takes the bus offline after two minutes without updates.
+- **Accounts (Gmail + password or Google)** — separate `login.html` and `signup.html` pages. Only Gmail addresses (`@gmail.com`) are accepted; passwords need at least 8 characters with a letter and a number. Passengers can sign up with **Continue with Google** (Firebase mode opens Google's account chooser so a Google account can be picked) or with Gmail + password. Drivers sign up with **Full Name**, **Gmail address**, **Password**, **Bus Plate ID Number**, and a role of **Bus driver**. The map itself stays public and fully usable without signing in.
+- **Live buses and driver status for passengers** — signed-in passengers get a **Live buses** button (with a running-bus count badge) and panel listing every ON TRAVEL bus with its plate, driver, speed, and last update time, followed by a **Driver travel status** directory showing each registered driver as **ON TRAVEL** or **OFF TRAVEL** in real time. Buses appear as pulsing markers with plate labels on the map; each popup/list item offers **Directions to bus** and center-on-map.
+- **Driver dashboard** — signed-in drivers register with a unique Bus Plate ID Number (4–15 characters), then use the **ON TRAVEL / OFF TRAVEL** switch to share the device's real GPS position with passengers in real time (about every 2–3 seconds, with a heartbeat). The switch writes the driver's travel status to the database immediately, so passengers see ON TRAVEL / OFF TRAVEL change live. Switching OFF TRAVEL, signing out, closing the tab, or losing GPS stops sharing and takes the bus offline after two minutes without updates.
 - **Guest access stays intact** — guests never see bus markers or the live list; account features only appear after sign-in.
-- **Graceful fallbacks** — if WebGL is unavailable, the style cannot be fetched, or the vector map fails to start, the page falls back to raster OpenStreetMap tiles and hides the basemap switch. If satellite imagery fails to load, it switches to the street map and explains why with a toast. If the Node account server is not reachable (or the page is opened from `file://`), accounts and live buses fall back to a browser-local demo store.
+- **Graceful fallbacks** — if WebGL is unavailable, the style cannot be fetched, or the vector map fails to start, the page falls back to raster OpenStreetMap tiles and hides the basemap switch. If satellite imagery fails to load, it switches to the street map and explains why with a toast. If Firebase is disabled or its SDK cannot be loaded, the app uses the Node account server when reachable, and otherwise falls back to a browser-local demo store.
 
 ## Run locally
 
-### With the bundled account + live tracking server (recommended)
+### With Firebase (default, recommended)
 
-Requires Node.js 18 or newer. No `npm install` is needed — `server.js` uses only Node's built-in modules.
+`js/firebase-config.js` already contains the `bus-tracking-system-c6fc4` project configuration. When it is present, login, sign-up, sign-out, passenger/driver profiles, and live bus coordinates (latitude/longitude) are handled by **Firebase Authentication** and **Firebase Realtime Database**. No Node server, no `npm install`, and no build step are needed.
+
+One-time setup in the [Firebase console](https://console.firebase.google.com/project/bus-tracking-system-c6fc4):
+
+1. **Enable Email/Password sign-in** — Authentication → Sign-in method → Email/Password → Enable. Until this is done, login and sign-up show *"Email/password sign-in is not enabled for this Firebase project…"*.
+2. **Enable Google sign-in (for passenger Google sign-up)** — Authentication → Sign-in method → Google → Enable, choose a project support email, and save. Until this is done, **Continue with Google** shows *"Google sign-in is not enabled for this Firebase project…"*.
+3. **Publish the database rules** — Realtime Database → Rules → paste the contents of [`database.rules.json`](database.rules.json) → Publish. With the Firebase CLI: `firebase deploy --only database` (uses `firebase.json`). The rules let signed-in users read the `drivers` records (travel status + live coordinates), let drivers write only their own driver record, let users write only their own profile, and reserve each Bus Plate ID for one driver.
+4. **Authorized domains** — `localhost` and `127.0.0.1` work out of the box for email/password and Google pop-up sign-in. When deployed, add your site's domain under Authentication → Settings → Authorized domains (Google sign-in rejects unlisted domains).
+
+Then serve the folder with any static server (or Firebase Hosting), for example:
+
+```bash
+npx serve .
+# or: python -m http.server 8080
+```
+
+and open <http://localhost:8080/signup.html>. Use `localhost` or HTTPS so the browser allows the driver's GPS sharing. Accounts created earlier in `data/db.json` or browser `localStorage` are not migrated — create them again on the sign-up page.
+
+#### Firebase data model
+
+| Path | Written by | Contents |
+| --- | --- | --- |
+| `users/{uid}` | the signed-in user | `name`, `email`, `role` (`passenger` / `driver`), `busPlateNumber`, `travelActive`, `provider` (`google.com` for Google accounts), `createdAt` |
+| `plates/{plate}` | the driver who owns it | `uid` — claimed inside a transaction so two drivers cannot register the same Bus Plate ID |
+| `drivers/{uid}` | the signed-in driver | `id`, `driverName`, `plateNumber`, `travelActive` (ON TRAVEL / OFF TRAVEL), `lat` (latitude), `lng` (longitude), `accuracy`, `speed`, `heading`, `startedAt`, `updatedAt` |
+| `buses/{uid}` | legacy | Older schema kept in the rules for compatibility; the current client reads and writes `drivers/{uid}` instead. |
+
+- **Sign up / login** use Firebase `createUserWithEmailAndPassword` / `signInWithEmailAndPassword`. Passengers can also use **Continue with Google** (`signInWithPopup` with `GoogleAuthProvider` and `prompt: 'select_account'`), which creates a passenger profile on first sign-in. Passwords are managed by Firebase Authentication and never written to the database. Sessions persist across reloads through Firebase Auth.
+- **Driver registration** — a driver's account, `users/{uid}` profile, `drivers/{uid}` public record (initial status OFF TRAVEL), and `plates/{plate}` reservation are created together. If the plate is already taken or the database write fails, the half-created Firebase Auth user is deleted so the driver can try again with a different plate.
+- **Travel status + coordinates** — the driver dashboard's ON TRAVEL / OFF TRAVEL switch calls `setTravel(true | false)`, which updates `drivers/{uid}/travelActive` (and `users/{uid}/travelActive`). While travelling, the driver's device writes `lat`, `lng`, `accuracy`, `speed`, `heading`, `travelActive: true`, and `updatedAt` to `drivers/{uid}` about every 2 seconds. Passengers listen to `drivers` with `onValue`, so both the driver travel-status list and the live bus markers update in real time.
+- **Going offline** — switching OFF TRAVEL, signing out, or leaving the page sets `travelActive` to `false`; Firebase `onDisconnect` handlers also set it to `false` if the connection drops. A driver is shown as ON TRAVEL only while `travelActive` is `true` and the last update is less than two minutes old; otherwise passengers see OFF TRAVEL.
+- `js/firebase-config.js` holds the public web-app config (it is normal for this to be visible in client code; security comes from Authentication plus the database rules). Set `window.WAYPOINT_FIREBASE_CONFIG = null` there to disable Firebase and use the fallbacks below.
+
+### Fallback: bundled Node account + live tracking server
+
+Used automatically when Firebase is disabled or its SDK cannot be loaded. Requires Node.js 18 or newer. No `npm install` is needed — `server.js` uses only Node's built-in modules.
 
 ```bash
 cd map
@@ -43,9 +78,9 @@ Environment options: `PORT` (default `3000`), `COOKIE_SECURE=1` when serving ove
 
 > **Deploying live tracking:** browsers only allow geolocation on secure contexts. `http://localhost` and `http://127.0.0.1` are treated as secure; any other host must be served over **HTTPS**, otherwise drivers cannot start travel. Put `server.js` behind a TLS-terminating reverse proxy and set `COOKIE_SECURE=1`.
 
-### As a static page / demo mode
+### Fallback: browser-local demo mode
 
-The map, search, satellite imagery, vector overlays, pins, and directions still work from any static server — or even by double-clicking `index.html`. Without `server.js`, the login and sign-up pages switch to **demo mode**: accounts and live buses are stored only in that browser (`localStorage` for users/buses, `sessionStorage` per tab for the signed-in session). Two tabs in the same browser can act as a driver and a passenger, which is handy for trying the feature. `file://` also uses demo mode, and browsers block geolocation there.
+The map, search, satellite imagery, vector overlays, pins, and directions still work from any static server — or even by double-clicking `index.html`. When neither Firebase nor `server.js` is available, the login and sign-up pages switch to **demo mode**: accounts and live buses are stored only in that browser (`localStorage` for users/buses, `sessionStorage` per tab for the signed-in session). Two tabs in the same browser can act as a driver and a passenger, which is handy for trying the feature. `file://` also uses demo mode, and browsers block geolocation there.
 
 From this `map` folder, use any static server, for example:
 
@@ -76,15 +111,18 @@ Then open the printed URL (for example `http://localhost:8080`).
 | Get directions | Click the **directions** button, then search for or map-pick the origin and destination. A route appears once both points are set. |
 | Use a pin or place as a route point | Open its popup and choose **Directions**. A dropped pin or your current location also offers **Start here** / **Directions from here** to set the origin. |
 | Cancel map-pick mode | Press **Esc** or click **Cancel** in the hint. |
-| Create an account | Click **Sign in** at the top → **Sign in** / **Create account** page (`signup.html`), or open `/signup`. Choose **Passenger** or **Bus driver** and enter a Gmail address. |
-| Sign in | Open `/login` (or click **Sign in** on the map) and enter your Gmail address and password. |
-| Driver: set bus plate | Open the account chip → **Driver dashboard**, enter a plate number (e.g. `ABC 1234`), and click **Save**. Plates must be unique among drivers. |
-| Driver: go live | In the **Driver dashboard**, click **Start travel** and allow location access. Your bus appears on passengers' maps right away. |
-| Driver: end travel | Click **End travel** in the driver dashboard, or sign out. Closing the tab also takes the bus offline. |
-| Passenger: see live buses | Click the account chip or the **Live buses** button (count badge shows running buses). Select a bus to fly to it; use the arrow button or popup to get **Directions to bus**. |
+| Create a passenger account | On `signup.html`, choose **Passenger** and either click **Continue with Google** (pick a Google account in the chooser) or enter full name, Gmail address, and password. |
+| Create a driver account | On `signup.html`, choose **Bus driver** and enter **Full Name**, **Gmail address**, **Password**, and **Bus Plate ID Number** (e.g. `ABC 1234`). Plates must be unique among drivers. |
+| Sign in | Open `/login` (or click **Sign in** on the map) and enter your Gmail address and password, or click **Continue with Google**. |
+| Driver: change bus plate | Open the account chip → **Driver dashboard**, enter a Bus Plate ID Number, and click **Save**. This is only available while OFF TRAVEL. |
+| Driver: go ON TRAVEL | In the **Driver dashboard**, switch the **ON TRAVEL / OFF TRAVEL** toggle on and allow location access. Your bus and ON TRAVEL status appear on passengers' screens right away. |
+| Driver: go OFF TRAVEL | Switch the toggle off in the driver dashboard, or sign out. Closing the tab also takes the bus offline. |
+| Passenger: see live buses and driver status | Click the account chip or the **Live buses** button (count badge shows ON TRAVEL buses). The panel lists ON TRAVEL buses (select one to fly to it or get **Directions to bus**) and a **Driver travel status** directory showing each driver as ON TRAVEL or OFF TRAVEL. |
 | Sign out | Use **Sign out** at the bottom of the account panel, or on the login/sign-up page. |
 
-### Live tracking API (server mode)
+### Live tracking API (fallback server mode)
+
+In Firebase mode the browser talks to Firebase Authentication and the Realtime Database directly (see [Firebase data model](#firebase-data-model)); there is no `/api` involved. The endpoints below belong to the optional `server.js` fallback.
 
 All endpoints are JSON under `/api`; driver endpoints require a signed-in driver session. For live bus updates, server mode also opens an SSE stream at `/api/events` (event `buses`), with a 12-second polling fallback in the browser.
 
@@ -107,9 +145,11 @@ Running buses expose only public tracking data: driver id, driver name, plate nu
 ```
 map/
 ├── index.html              Map page shell, inline SVG icon sprite, panels and controls
-├── login.html              Sign-in page (Gmail + password)
-├── signup.html             Sign-up page (name, Gmail, password, passenger / bus driver role)
-├── server.js               Optional zero-dependency Node server: static files, account API, live buses, SSE
+├── login.html              Sign-in page (Gmail + password, Continue with Google)
+├── signup.html             Sign-up page (passenger Google / Gmail + password; driver full name, Gmail, password, Bus Plate ID)
+├── database.rules.json     Firebase Realtime Database security rules (publish before use)
+├── firebase.json           Minimal Firebase CLI config (`firebase deploy --only database`)
+├── server.js               Optional zero-dependency Node fallback server: static files, account API, live buses, SSE
 ├── api/
 │   └── health              Static probe answered by server.js at `/api/health`; on plain static hosts it returns `waypoint-static` so the app switches to demo mode without a console error
 ├── data/
@@ -119,21 +159,23 @@ map/
 │   └── auth.css            Login / sign-up page layout and form components
 ├── js/
 │   ├── app.js              Map setup, basemaps/satellite style, tree overlay, search, pins, geolocation, routing, UI wiring
-│   ├── backend.js          Account + live bus adapter (Node API client / browser-local demo store)
-│   ├── auth.js             Login and sign-up form validation, submit, session banner
-│   └── tracking.js         Account chip, live bus list + markers, driver dashboard, GPS sharing
+│   ├── firebase-config.js  Firebase web app config + pinned SDK version (loaded before backend.js)
+│   ├── backend.js          Account + live bus adapter (Firebase Auth + Realtime Database, Node API client, or browser-local demo store)
+│   ├── auth.js             Login and sign-up form validation, Google sign-in button, session banner
+│   └── tracking.js         Account chip, live bus list + driver travel status, driver ON/OFF TRAVEL switch, GPS sharing
 ├── vendor/
 │   ├── leaflet/            Leaflet 1.9.4 JS, CSS, images, license
 │   └── maplibre/           MapLibre GL JS 5, Leaflet-MapLibre plugin, CSS, licenses
 └── README.md
 ```
 
-`server.js` and `js/backend.js` validate the same rules on both sides: Gmail-only addresses, password strength, name length, plate format, unique email/plate, and a valid GPS fix to start travel.
+`server.js` and `js/backend.js` validate the same rules in every mode: Gmail-only addresses, password strength, name length, plate format, unique email/plate, and a valid GPS fix to start travel. In Firebase mode, Firebase Authentication enforces unique emails and stores password hashes, while a transaction on `plates/{plate}` enforces unique bus plates.
 
 ## Services and data sources
 
 | Purpose | Service | Notes |
 | --- | --- | --- |
+| Accounts + live bus database | [Firebase](https://firebase.google.com/) (Authentication + Realtime Database, `asia-southeast1`) | Email/password and Google accounts, driver travel status, and live bus coordinates. Configured in `js/firebase-config.js`; the Firebase JS SDK (v13.5.1) is loaded from `www.gstatic.com/firebasejs`. Requires the setup steps above. |
 | Satellite imagery | [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) (`server.arcgisonline.com`) | Keyless raster tiles used as the base of the default satellite hybrid. Attribution is shown on the map (`Imagery © Esri, Vantor, Earthstar Geographics, and the GIS User Community`). Review Esri's terms before high-volume or commercial use. |
 | Vector basemap and overlay | [OpenFreeMap](https://openfreemap.org/) (`tiles.openfreemap.org`, Liberty style) | Free, keyless vector tiles, sprites, glyphs, and style based on [OpenMapTiles](https://openmaptiles.org/) and OpenStreetMap data. The Liberty style is fetched at startup and transformed in memory for satellite hybrid mode; the same style renders the street map. |
 | Tree overlay (street mode) | [Overpass API](https://overpass-api.de/) (`overpass-api.de/api/interpreter`) | Queries `natural=tree` nodes for the current view only while the street map is active and zoomed in (`treeMinZoom`). Cached in memory, with backoff and retry on rate limits or errors. Never queried in satellite mode. |
@@ -141,7 +183,7 @@ map/
 | Geocoding | [Nominatim](https://nominatim.org/release-docs/latest/api/Search/) (`nominatim.openstreetmap.org`) | Public instance. Requests are explicit, serialized to roughly one per second, and cached in memory. For production or high volume, use your own Nominatim instance or a commercial geocoder. |
 | Driving routes | [OSRM](https://project-osrm.org/) demo server (`router.project-osrm.org`) | Demo server with no uptime or accuracy guarantee. Estimates are based on OpenStreetMap road data and do not reflect live traffic. For production, self-host OSRM or use a commercial routing provider. |
 
-No API keys are required.
+The map/search/routing services need no API keys. Firebase uses the public web-app config in `js/firebase-config.js`.
 
 ## Integrating into a website
 
@@ -157,5 +199,6 @@ The default map view (Tangub City, Misamis Occidental at zoom 15.75, shown as `C
 - The satellite hybrid overlays OpenStreetMap data on third-party imagery. Labels and POIs reflect what is mapped in OpenStreetMap, so they can be sparser than a commercial maps app, and they are not aligned to or endorsed by the imagery provider.
 - Raster OpenStreetMap fallback is only used when the vector map cannot start. Hosted pages need a normal `Referrer-Policy` (the page sets `strict-origin-when-cross-origin`) for raster tiles; local `file://` viewing uses the identified-fetch fallback.
 - Browser geolocation accuracy depends on the device, GPS/Wi-Fi, and permissions. The page shows the reported accuracy radius and shares the device's real position — passenger live tracking is only as fresh as the driver's device and connection.
-- Accounts use Gmail addresses as usernames but do not verify ownership of the address (no email confirmation or password reset flow). Use the bundled server for demos and small deployments; for production, add email verification, password reset, rate limiting, HTTPS, and a proper database.
-- Live buses are ephemeral: they live in memory/storage and disappear after 2 minutes without location updates (or immediately when the driver ends travel, signs out, or closes the tab in server mode).
+- Accounts use Gmail addresses as usernames but do not verify ownership of the address (no email-confirmation or password-reset screen is implemented). Firebase Authentication is production-grade, but for a public deployment enable email verification and a password-reset flow, and add App Check / rate limiting as needed.
+- Live driver records persist in the Realtime Database, but a driver is treated as ON TRAVEL only while `travelActive` is `true` and the last update is less than 2 minutes old. It becomes OFF TRAVEL immediately when the driver switches off travel, signs out, or closes the tab (via `onDisconnect` in Firebase mode; after the stale window at worst). Google sign-in and the older email/password flows fall back to the Node server or browser-local demo store when Firebase is disabled, where Google sign-in is unavailable and only live buses (shown as ON TRAVEL) are listed.
+- Plain static hosting must use HTTPS (or `localhost`) for geolocation. If the Firebase CDN is blocked, the app falls back to `server.js` or browser-local demo mode.

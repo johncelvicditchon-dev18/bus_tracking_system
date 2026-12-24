@@ -1,8 +1,12 @@
 /* ==========================================================================
    Waypoint backend adapter
-   Uses the bundled Node API (server.js) when it is reachable, otherwise
-   falls back to a browser-local store (localStorage + BroadcastChannel) so
-   the static page still works on any file server or when opened via file://.
+   1. Firebase mode (default when js/firebase-config.js has a project config):
+      Firebase Authentication handles login/signup/logout and Firebase
+      Realtime Database stores user profiles + live bus coordinates (lat/lng)
+      that passengers receive in real time.
+   2. Server mode: the bundled Node API (server.js) when it is reachable.
+   3. Local mode: a browser-local store (localStorage + BroadcastChannel) so
+      the static page still works on any file server or when opened via file://.
    ========================================================================== */
 
 (() => {
@@ -20,7 +24,8 @@
   let mode = null;
   let initPromise = null;
   let channel = null;
-  const localListeners = new Set();
+  const localBusListeners = new Set();
+  const localDriverListeners = new Set();
   let localStorageBound = false;
 
   function makeError(message, status, code) {
@@ -105,8 +110,716 @@
   }
 
   /* ------------------------------------------------------------------------
+     Firebase mode (Firebase Authentication + Realtime Database)
+
+     Database layout:
+       users/{uid}    = { name, email, role, busPlateNumber, travelActive, createdAt }
+       plates/{plate} = uid                (reserves a Bus Plate ID for one driver)
+       drivers/{uid}  = { id, driverName, plateNumber, travelActive, lat, lng,
+                          accuracy, speed, heading, startedAt, updatedAt }
+     `drivers/{uid}` is the public-facing record passengers read: it holds the
+     driver's ON TRAVEL / OFF TRAVEL status and, while travelling, the bus
+     coordinates (lat = latitude, lng = longitude).
+     Passwords are handled by Firebase Authentication and never stored here.
+     ------------------------------------------------------------------------ */
+
+  const FIREBASE_SDK_VERSION = window.WAYPOINT_FIREBASE_SDK_VERSION || '13.5.1';
+  const FIREBASE_CDN = `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}`;
+
+  let fb = null;
+  let fbReady = null;
+  let fbServerOffset = 0;
+  let fbTravel = { uid: null, active: false };
+  let fbOnDisconnectUid = null;
+
+  function firebaseConfig() {
+    const config = window.WAYPOINT_FIREBASE_CONFIG;
+    if (!config || typeof config !== 'object') return null;
+    if (!config.apiKey || !config.projectId || !config.databaseURL) return null;
+    return config;
+  }
+
+  function fbNow() {
+    return Date.now() + fbServerOffset;
+  }
+
+  function toNumberOrNull(value) {
+    if (value === null || value === undefined || value === '') return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  }
+
+  function firebaseError(error, fallbackMessage, context) {
+    const rawCode = String((error && (error.code || error.name)) || '');
+    const message = String((error && error.message) || '');
+    const bare = rawCode.replace(/^(auth|database)\//i, '').toLowerCase();
+
+    if (bare === 'permission-denied' || /PERMISSION_DENIED/i.test(message)) {
+      return makeError(
+        'Firebase Realtime Database rules blocked this action. Publish the rules from database.rules.json in the Firebase console and try again.',
+        403,
+        'PERMISSION_DENIED'
+      );
+    }
+
+    const providerMessage = context === 'google'
+      ? 'Google sign-in is not enabled for this Firebase project. In the Firebase console open Authentication → Sign-in method and enable Google.'
+      : 'Email/password sign-in is not enabled for this Firebase project. In the Firebase console open Authentication → Sign-in method and enable Email/Password.';
+    const table = {
+      'email-already-in-use': [409, 'EMAIL_TAKEN', 'An account with this Gmail address already exists. Try signing in instead.'],
+      'invalid-email': [400, 'INVALID_EMAIL', 'Enter a valid Gmail address ending in @gmail.com.'],
+      'missing-email': [400, 'INVALID_EMAIL', 'Enter a valid Gmail address ending in @gmail.com.'],
+      'weak-password': [400, 'INVALID_PASSWORD', 'Password must be at least 8 characters and include a letter and a number.'],
+      'invalid-credential': [401, 'INVALID_CREDENTIALS', 'Incorrect Gmail address or password.'],
+      'invalid-login-credentials': [401, 'INVALID_CREDENTIALS', 'Incorrect Gmail address or password.'],
+      'wrong-password': [401, 'INVALID_CREDENTIALS', 'Incorrect Gmail address or password.'],
+      'user-not-found': [401, 'INVALID_CREDENTIALS', 'Incorrect Gmail address or password.'],
+      'user-disabled': [403, 'USER_DISABLED', 'This account has been disabled.'],
+      'too-many-requests': [429, 'TOO_MANY_REQUESTS', 'Too many attempts. Wait a few minutes and try again.'],
+      'network-request-failed': [0, 'NETWORK', 'Could not reach Firebase. Check your internet connection and try again.'],
+      'configuration-not-found': [503, 'PROVIDER_DISABLED', providerMessage],
+      'operation-not-allowed': [503, 'PROVIDER_DISABLED', providerMessage],
+      'unauthorized-domain': [403, 'UNAUTHORIZED_DOMAIN', 'This website domain is not authorised for Firebase Authentication. Add it under Authentication → Settings → Authorized domains.'],
+      'invalid-api-key': [403, 'INVALID_API_KEY', 'The Firebase API key in js/firebase-config.js is not valid for this project.'],
+      'api-key-not-valid': [403, 'INVALID_API_KEY', 'The Firebase API key in js/firebase-config.js is not valid for this project.'],
+      'popup-closed-by-user': [0, 'POPUP_CLOSED', 'Google sign-in was cancelled.'],
+      'cancelled-popup-request': [0, 'POPUP_CLOSED', 'Google sign-in was cancelled.'],
+      'popup-blocked': [0, 'POPUP_BLOCKED', 'Your browser blocked the Google sign-in popup. Allow popups for this site and try again.'],
+      'account-exists-with-different-credential': [409, 'ACCOUNT_EXISTS', 'An account with this Gmail address already exists. Sign in with your email and password instead.'],
+      'credential-already-in-use': [409, 'ACCOUNT_EXISTS', 'This Google account is already linked to another account.']
+    };
+    const entry = table[bare];
+    if (entry) return makeError(entry[2], entry[0], entry[1]);
+    return makeError(fallbackMessage || message || 'Firebase request failed. Please try again.', 500, 'FIREBASE_ERROR');
+  }
+
+  async function cleanupAuthUser(instance, user) {
+    try {
+      await instance.authMod.deleteUser(user);
+    } catch (error) {
+      // ignore
+    }
+    try {
+      await instance.authMod.signOut(instance.auth);
+    } catch (error) {
+      // ignore
+    }
+  }
+
+  async function reserveFirebasePlate(instance, plate, uid) {
+    const { ref, runTransaction } = instance.dbMod;
+    const result = await runTransaction(ref(instance.db, `plates/${plate}`), (current) => {
+      if (current === null || current === undefined || current === uid) return uid;
+      return undefined;
+    });
+    return Boolean(result && result.committed && result.snapshot.val() === uid);
+  }
+
+  async function loadFirebase() {
+    if (fb) return fb;
+    if (!fbReady) {
+      fbReady = (async () => {
+        const config = firebaseConfig();
+        if (!config) throw makeError('Firebase is not configured.', 0, 'NOT_CONFIGURED');
+        const [appMod, authMod, dbMod] = await Promise.all([
+          import(`${FIREBASE_CDN}/firebase-app.js`),
+          import(`${FIREBASE_CDN}/firebase-auth.js`),
+          import(`${FIREBASE_CDN}/firebase-database.js`)
+        ]);
+        const app = appMod.initializeApp(config);
+        const auth = authMod.getAuth(app);
+        const db = dbMod.getDatabase(app);
+        if (typeof auth.authStateReady === 'function') await auth.authStateReady();
+        try {
+          dbMod.onValue(
+            dbMod.ref(db, '.info/serverTimeOffset'),
+            (snapshot) => {
+              const offset = Number(snapshot.val());
+              fbServerOffset = Number.isFinite(offset) ? offset : 0;
+            },
+            () => {
+              fbServerOffset = 0;
+            }
+          );
+        } catch (error) {
+          fbServerOffset = 0;
+        }
+        fb = { app, auth, db, appMod, authMod, dbMod };
+        return fb;
+      })();
+      fbReady.catch(() => {});
+    }
+    return fbReady;
+  }
+
+  function profileFrom(user, data) {
+    const email = normalizeEmail((data && data.email) || (user && user.email) || '');
+    const fallbackName = (user && user.displayName) || (email ? email.split('@')[0] : 'Passenger');
+    return {
+      id: user.uid,
+      name: String((data && data.name) || fallbackName).trim() || 'Passenger',
+      email,
+      role: data && data.role === 'driver' ? 'driver' : 'passenger',
+      busPlateNumber: (data && data.busPlateNumber) || null,
+      travelActive: Boolean(data && data.travelActive)
+    };
+  }
+
+  async function readProfile(instance, user) {
+    const snapshot = await instance.dbMod.get(instance.dbMod.ref(instance.db, `users/${user.uid}`));
+    const data = snapshot.val();
+    if (!data || typeof data !== 'object') return null;
+    return profileFrom(user, data);
+  }
+
+  async function ensureProfile(instance, user) {
+    const existing = await readProfile(instance, user);
+    if (existing) {
+      fbTravel = { uid: user.uid, active: existing.travelActive };
+      return existing;
+    }
+    // Firebase Auth user without a database profile (for example an account
+    // created by hand in the Firebase console): create a passenger profile.
+    const email = normalizeEmail(user.email || '');
+    const rawName = String(user.displayName || (email ? email.split('@')[0] : 'Passenger')).trim().replace(/\s+/g, ' ');
+    const name = rawName.length >= 2 ? rawName.slice(0, 60) : 'Passenger';
+    const profile = {
+      name,
+      email,
+      role: 'passenger',
+      busPlateNumber: null,
+      travelActive: false,
+      createdAt: fbNow()
+    };
+    await instance.dbMod.set(instance.dbMod.ref(instance.db, `users/${user.uid}`), profile);
+    fbTravel = { uid: user.uid, active: false };
+    return profileFrom(user, profile);
+  }
+
+  function requireFirebaseUser(instance) {
+    const user = instance.auth.currentUser;
+    if (!user) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
+    return user;
+  }
+
+  function setOnDisconnect(instance, uid, register) {
+    const { ref, onDisconnect } = instance.dbMod;
+    [`drivers/${uid}/travelActive`, `users/${uid}/travelActive`].forEach((path) => {
+      try {
+        const handler = onDisconnect(ref(instance.db, path));
+        const result = register ? handler.set(false) : handler.cancel();
+        if (result && typeof result.catch === 'function') result.catch(() => {});
+      } catch (error) {
+        // Best effort only; passengers ignore buses silent for BUS_STALE_MS.
+      }
+    });
+    if (register) fbOnDisconnectUid = uid;
+    else if (fbOnDisconnectUid === uid) fbOnDisconnectUid = null;
+  }
+
+  function activeBusesFromDrivers(value, now) {
+    if (!value || typeof value !== 'object') return [];
+    return Object.values(value)
+      .filter((driver) => driver && typeof driver === 'object' && driver.travelActive === true)
+      .map((driver) => ({
+        id: String(driver.id || ''),
+        driverName: String(driver.driverName || driver.name || 'Unknown driver'),
+        plateNumber: String(driver.plateNumber || 'Bus'),
+        lat: toNumberOrNull(driver.lat),
+        lng: toNumberOrNull(driver.lng),
+        accuracy: toNumberOrNull(driver.accuracy),
+        speed: toNumberOrNull(driver.speed),
+        heading: toNumberOrNull(driver.heading),
+        updatedAt: Number(driver.updatedAt) || 0,
+        startedAt: Number(driver.startedAt) || Number(driver.updatedAt) || 0,
+        active: true
+      }))
+      .filter((bus) => bus.id && bus.updatedAt > 0 && now - bus.updatedAt <= BUS_STALE_MS)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  function driversFromSnapshot(value, now) {
+    if (!value || typeof value !== 'object') return [];
+    return Object.values(value)
+      .filter((driver) => driver && typeof driver === 'object' && driver.id && driver.plateNumber)
+      .map((driver) => {
+        const updatedAt = Number(driver.updatedAt) || 0;
+        return {
+          id: String(driver.id),
+          driverName: String(driver.driverName || driver.name || 'Unknown driver'),
+          plateNumber: String(driver.plateNumber),
+          // A driver is ON TRAVEL only while the toggle is on and the last
+          // update is fresh; otherwise they are shown as OFF TRAVEL.
+          travelActive: driver.travelActive === true && updatedAt > 0 && now - updatedAt <= BUS_STALE_MS,
+          updatedAt,
+          lat: toNumberOrNull(driver.lat),
+          lng: toNumberOrNull(driver.lng),
+          accuracy: toNumberOrNull(driver.accuracy),
+          speed: toNumberOrNull(driver.speed),
+          heading: toNumberOrNull(driver.heading)
+        };
+      })
+      .sort((a, b) => {
+        if (a.travelActive !== b.travelActive) return a.travelActive ? -1 : 1;
+        if (b.updatedAt !== a.updatedAt) return b.updatedAt - a.updatedAt;
+        return a.plateNumber.localeCompare(b.plateNumber);
+      });
+  }
+
+  const firebase = {
+    async me() {
+      try {
+        const instance = await loadFirebase();
+        const user = instance.auth.currentUser;
+        if (!user) return null;
+        return await ensureProfile(instance, user);
+      } catch (error) {
+        return null;
+      }
+    },
+
+    async signup(payload) {
+      const instance = await loadFirebase();
+      const name = validateName(payload && payload.name);
+      const email = validateEmail(payload && payload.email);
+      const password = validatePassword(payload && payload.password, { strict: true });
+      const role = validateRole(payload && payload.role);
+      const isDriver = role === 'driver';
+      // Drivers must register together with their Bus Plate ID Number so the
+      // account and its plate are created (or rejected) as one step.
+      const plate = isDriver ? validatePlateNumber(payload && payload.plate) : null;
+
+      let credential;
+      try {
+        credential = await instance.authMod.createUserWithEmailAndPassword(instance.auth, email, password);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      const user = credential.user;
+      const now = fbNow();
+
+      if (isDriver) {
+        let reserved = false;
+        try {
+          reserved = await reserveFirebasePlate(instance, plate, user.uid);
+        } catch (error) {
+          await cleanupAuthUser(instance, user);
+          throw firebaseError(error);
+        }
+        if (!reserved) {
+          await cleanupAuthUser(instance, user);
+          throw makeError('That bus plate number is already registered to another driver.', 409, 'PLATE_TAKEN');
+        }
+      }
+
+      const profile = {
+        name,
+        email,
+        role,
+        busPlateNumber: plate || null,
+        travelActive: false,
+        createdAt: now
+      };
+      try {
+        try {
+          await instance.authMod.updateProfile(user, { displayName: name });
+        } catch (profileError) {
+          // Display name is optional; users/{uid} is the source of truth.
+        }
+        const updates = {};
+        updates[`users/${user.uid}`] = profile;
+        if (isDriver) {
+          // The public driver record lets passengers see the driver and their
+          // OFF TRAVEL / ON TRAVEL status as soon as the account exists.
+          updates[`drivers/${user.uid}`] = {
+            id: user.uid,
+            driverName: name,
+            plateNumber: plate,
+            travelActive: false,
+            updatedAt: now
+          };
+        }
+        await instance.dbMod.update(instance.dbMod.ref(instance.db), updates);
+      } catch (error) {
+        // Never leave a half-created account behind if the profile failed.
+        if (isDriver) {
+          try {
+            await instance.dbMod.remove(instance.dbMod.ref(instance.db, `plates/${plate}`));
+          } catch (cleanupError) {
+            // ignore
+          }
+        }
+        await cleanupAuthUser(instance, user);
+        throw firebaseError(error);
+      }
+      fbTravel = { uid: user.uid, active: false };
+      return profileFrom(user, profile);
+    },
+
+    async signInWithGoogle() {
+      const instance = await loadFirebase();
+      const provider = new instance.authMod.GoogleAuthProvider();
+      // Always let the person pick which Google account to use.
+      provider.setCustomParameters({ prompt: 'select_account' });
+
+      let credential;
+      try {
+        credential = await instance.authMod.signInWithPopup(instance.auth, provider);
+      } catch (error) {
+        throw firebaseError(error, null, 'google');
+      }
+      const user = credential.user;
+      let additional = null;
+      try {
+        additional = typeof instance.authMod.getAdditionalUserInfo === 'function'
+          ? instance.authMod.getAdditionalUserInfo(credential)
+          : null;
+      } catch (error) {
+        additional = null;
+      }
+      const isNewUser = Boolean(additional && additional.isNewUser);
+
+      // Only a brand-new Firebase Auth user may be deleted if setup fails;
+      // an existing account must never be removed.
+      const abandon = async () => {
+        if (isNewUser) await cleanupAuthUser(instance, user);
+        else {
+          try {
+            await instance.authMod.signOut(instance.auth);
+          } catch (cleanupError) {
+            // ignore
+          }
+        }
+      };
+
+      let existing = null;
+      try {
+        existing = await readProfile(instance, user);
+      } catch (error) {
+        await abandon();
+        throw firebaseError(error, null, 'google');
+      }
+
+      if (existing) {
+        fbTravel = { uid: user.uid, active: existing.travelActive };
+        return existing;
+      }
+
+      const email = normalizeEmail(user.email || '');
+      if (!EMAIL_RE.test(email)) {
+        await abandon();
+        throw makeError('Use a Gmail address (@gmail.com) to continue with Google.', 403, 'INVALID_EMAIL');
+      }
+
+      // New Google accounts are passenger accounts; drivers register with
+      // email/password and their Bus Plate ID Number.
+      const rawName = String(user.displayName || email.split('@')[0]).trim().replace(/\s+/g, ' ');
+      const name = rawName.length >= 2 ? rawName.slice(0, 60) : 'Passenger';
+      const profile = {
+        name,
+        email,
+        role: 'passenger',
+        busPlateNumber: null,
+        travelActive: false,
+        provider: 'google.com',
+        createdAt: fbNow()
+      };
+      try {
+        await instance.dbMod.set(instance.dbMod.ref(instance.db, `users/${user.uid}`), profile);
+      } catch (error) {
+        await abandon();
+        throw firebaseError(error, null, 'google');
+      }
+      fbTravel = { uid: user.uid, active: false };
+      return profileFrom(user, profile);
+    },
+
+    async login(payload) {
+      const instance = await loadFirebase();
+      const email = validateEmail(payload && payload.email);
+      const password = String((payload && payload.password) || '');
+      if (!password) throw makeError('Enter your password.', 400, 'INVALID_PASSWORD');
+      let credential;
+      try {
+        credential = await instance.authMod.signInWithEmailAndPassword(instance.auth, email, password);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      try {
+        return await ensureProfile(instance, credential.user);
+      } catch (error) {
+        try {
+          await instance.authMod.signOut(instance.auth);
+        } catch (cleanupError) {
+          // ignore
+        }
+        throw firebaseError(error);
+      }
+    },
+
+    async logout() {
+      fbTravel = { uid: null, active: false };
+      fbOnDisconnectUid = null;
+      try {
+        const instance = await loadFirebase();
+        const user = instance.auth.currentUser;
+        if (user) {
+          try {
+            const profile = await readProfile(instance, user);
+            if (profile && profile.role === 'driver' && profile.travelActive) {
+              const now = fbNow();
+              const updates = {};
+              updates[`drivers/${user.uid}/travelActive`] = false;
+              updates[`drivers/${user.uid}/updatedAt`] = now;
+              updates[`users/${user.uid}/travelActive`] = false;
+              await instance.dbMod.update(instance.dbMod.ref(instance.db), updates);
+            }
+          } catch (error) {
+            // Signing out still succeeds; passengers prune the bus after two minutes.
+          }
+          setOnDisconnect(instance, user.uid, false);
+        }
+        await instance.authMod.signOut(instance.auth);
+      } catch (error) {
+        // Local auth state is cleared by signOut when Firebase is reachable.
+      }
+    },
+
+    async setBusPlate(plateNumber) {
+      const instance = await loadFirebase();
+      const user = requireFirebaseUser(instance);
+      let profile;
+      try {
+        profile = await ensureProfile(instance, user);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      if (profile.role !== 'driver') throw makeError('Only bus driver accounts can do this.', 403, 'FORBIDDEN');
+      if (profile.travelActive) {
+        throw makeError('End your current travel before changing the bus plate number.', 409, 'TRAVEL_ACTIVE');
+      }
+      const plate = validatePlateNumber(plateNumber);
+      const { ref, update, remove } = instance.dbMod;
+
+      // Reserve the Bus Plate ID for this driver only. The transaction aborts
+      // if another driver already owns it.
+      let reserved = false;
+      try {
+        reserved = await reserveFirebasePlate(instance, plate, user.uid);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      if (!reserved) {
+        throw makeError('That bus plate number is already registered to another driver.', 409, 'PLATE_TAKEN');
+      }
+
+      const previous = profile.busPlateNumber;
+      try {
+        const updates = {};
+        updates[`users/${user.uid}/busPlateNumber`] = plate;
+        updates[`drivers/${user.uid}`] = {
+          id: user.uid,
+          driverName: profile.name,
+          plateNumber: plate,
+          travelActive: false,
+          updatedAt: fbNow()
+        };
+        await update(ref(instance.db), updates);
+      } catch (error) {
+        if (previous !== plate) {
+          try {
+            await remove(ref(instance.db, `plates/${plate}`));
+          } catch (cleanupError) {
+            // ignore
+          }
+        }
+        throw firebaseError(error);
+      }
+      if (previous && previous !== plate) {
+        try {
+          await remove(ref(instance.db, `plates/${previous}`));
+        } catch (error) {
+          // The old reservation is harmless if it could not be removed.
+        }
+      }
+      return { ...profile, busPlateNumber: plate };
+    },
+
+    async setTravel(active, location) {
+      const instance = await loadFirebase();
+      const user = requireFirebaseUser(instance);
+      let profile;
+      try {
+        profile = await ensureProfile(instance, user);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      if (profile.role !== 'driver') throw makeError('Only bus driver accounts can do this.', 403, 'FORBIDDEN');
+      const now = fbNow();
+
+      if (active) {
+        if (!profile.busPlateNumber) {
+          throw makeError('Set your bus plate number before starting travel.', 409, 'PLATE_REQUIRED');
+        }
+        const fix = cleanLocation(location);
+        if (!fix) throw makeError('A valid GPS location is required to start travel.', 400, 'INVALID_LOCATION');
+        const driver = {
+          id: user.uid,
+          driverName: profile.name,
+          plateNumber: profile.busPlateNumber,
+          travelActive: true,
+          lat: fix.lat,
+          lng: fix.lng,
+          accuracy: fix.accuracy,
+          speed: fix.speed,
+          heading: fix.heading,
+          updatedAt: now,
+          startedAt: now
+        };
+        try {
+          const updates = {};
+          updates[`drivers/${user.uid}`] = driver;
+          updates[`users/${user.uid}/travelActive`] = true;
+          await instance.dbMod.update(instance.dbMod.ref(instance.db), updates);
+        } catch (error) {
+          throw firebaseError(error);
+        }
+        fbTravel = { uid: user.uid, active: true };
+        setOnDisconnect(instance, user.uid, true);
+        return { ...profile, travelActive: true };
+      }
+
+      try {
+        const updates = {};
+        updates[`drivers/${user.uid}/travelActive`] = false;
+        updates[`drivers/${user.uid}/updatedAt`] = now;
+        updates[`users/${user.uid}/travelActive`] = false;
+        await instance.dbMod.update(instance.dbMod.ref(instance.db), updates);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      fbTravel = { uid: user.uid, active: false };
+      setOnDisconnect(instance, user.uid, false);
+      return { ...profile, travelActive: false };
+    },
+
+    async sendLocation(location) {
+      const instance = await loadFirebase();
+      const user = requireFirebaseUser(instance);
+      if (fbTravel.uid !== user.uid || !fbTravel.active) {
+        throw makeError('Start travel before sharing your location.', 409, 'NOT_TRAVELING');
+      }
+      const fix = cleanLocation(location);
+      try {
+        // `travelActive: true` keeps the driver's ON TRAVEL status in sync
+        // while the bus coordinates are refreshed.
+        await instance.dbMod.update(instance.dbMod.ref(instance.db, `drivers/${user.uid}`), {
+          lat: fix.lat,
+          lng: fix.lng,
+          accuracy: fix.accuracy,
+          speed: fix.speed,
+          heading: fix.heading,
+          travelActive: true,
+          updatedAt: fbNow()
+        });
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      if (fbOnDisconnectUid !== user.uid) setOnDisconnect(instance, user.uid, true);
+    },
+
+    async getBuses() {
+      const instance = await loadFirebase();
+      try {
+        const snapshot = await instance.dbMod.get(instance.dbMod.ref(instance.db, 'drivers'));
+        return activeBusesFromDrivers(snapshot.val(), fbNow());
+      } catch (error) {
+        throw firebaseError(error);
+      }
+    },
+
+    async getDrivers() {
+      const instance = await loadFirebase();
+      try {
+        const snapshot = await instance.dbMod.get(instance.dbMod.ref(instance.db, 'drivers'));
+        return driversFromSnapshot(snapshot.val(), fbNow());
+      } catch (error) {
+        throw firebaseError(error);
+      }
+    },
+
+    subscribeBuses(callback) {
+      return firebase.subscribeDrivers((drivers) => {
+        callback(drivers.filter((driver) => driver.travelActive).map((driver) => ({
+          id: driver.id,
+          driverName: driver.driverName,
+          plateNumber: driver.plateNumber,
+          lat: driver.lat,
+          lng: driver.lng,
+          accuracy: driver.accuracy,
+          speed: driver.speed,
+          heading: driver.heading,
+          updatedAt: driver.updatedAt,
+          startedAt: driver.updatedAt,
+          active: true
+        })));
+      });
+    },
+
+    subscribeDrivers(callback) {
+      let cancelled = false;
+      let unsubscribe = () => {};
+      loadFirebase()
+        .then((instance) => {
+          if (cancelled) return;
+          unsubscribe = instance.dbMod.onValue(
+            instance.dbMod.ref(instance.db, 'drivers'),
+            (snapshot) => {
+              try {
+                callback(driversFromSnapshot(snapshot.val(), fbNow()));
+              } catch (error) {
+                // Ignore listener errors; polling keeps the list fresh.
+              }
+            },
+            (error) => {
+              console.warn('[waypoint] Live driver subscription failed:', error && error.message);
+            }
+          );
+        })
+        .catch((error) => {
+          console.warn('[waypoint] Live driver subscription failed:', error && error.message);
+        });
+      return () => {
+        cancelled = true;
+        try {
+          unsubscribe();
+        } catch (error) {
+          // ignore
+        }
+      };
+    }
+  };
+
+  /* ------------------------------------------------------------------------
      Server mode
      ------------------------------------------------------------------------ */
+
+  // Fallback adapters do not keep a public driver directory, so every live
+  // bus they know about is presented as an ON TRAVEL driver.
+  function busToDriverStatus(bus) {
+    return {
+      id: String(bus.id),
+      driverName: bus.driverName,
+      plateNumber: bus.plateNumber,
+      travelActive: true,
+      updatedAt: Number(bus.updatedAt) || 0,
+      lat: bus.lat,
+      lng: bus.lng,
+      accuracy: bus.accuracy,
+      speed: bus.speed,
+      heading: bus.heading
+    };
+  }
 
   async function request(path, { method = 'GET', body } = {}) {
     let response;
@@ -158,6 +871,9 @@
       const data = await request('/auth/login', { method: 'POST', body: payload });
       return data.user;
     },
+    async signInWithGoogle() {
+      throw makeError('Google Sign-In is only available when Firebase is connected.', 0, 'UNAVAILABLE');
+    },
     async logout() {
       try {
         await request('/auth/logout', { method: 'POST', body: {} });
@@ -206,6 +922,12 @@
           // ignore
         }
       };
+    },
+    async getDrivers() {
+      return (await server.getBuses()).map(busToDriverStatus);
+    },
+    subscribeDrivers(callback) {
+      return server.subscribeBuses((buses) => callback(buses.map(busToDriverStatus)));
     }
   };
 
@@ -365,27 +1087,76 @@
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
-  function pushLocalBuses() {
+  function localDriversSnapshot() {
+    const buses = localBusesFresh();
+    const users = readUsers();
+    const now = Date.now();
+    return users
+      .filter((user) => user && user.role === 'driver' && user.busPlateNumber)
+      .map((user) => {
+        const bus = buses[user.id];
+        const fresh = Boolean(
+          bus &&
+          bus.active === true &&
+          Number.isFinite(Number(bus.updatedAt)) &&
+          now - Number(bus.updatedAt) <= BUS_STALE_MS
+        );
+        const active = user.travelActive === true && fresh;
+        return {
+          id: user.id,
+          driverName: user.name,
+          plateNumber: user.busPlateNumber,
+          travelActive: active,
+          updatedAt: (bus && Number(bus.updatedAt)) || Number(user.updatedAt) || 0,
+          lat: active ? bus.lat : null,
+          lng: active ? bus.lng : null,
+          accuracy: active ? bus.accuracy : null,
+          speed: active ? bus.speed : null,
+          heading: active ? bus.heading : null
+        };
+      })
+      .sort((a, b) => {
+        if (a.travelActive !== b.travelActive) return a.travelActive ? -1 : 1;
+        if (b.updatedAt !== a.updatedAt) return b.updatedAt - a.updatedAt;
+        return a.plateNumber.localeCompare(b.plateNumber);
+      });
+  }
+
+  function deliverLocal() {
     const buses = activeLocalBuses();
-    if (channel) {
-      try {
-        channel.postMessage({ type: 'buses', at: Date.now() });
-      } catch (error) {
-        // ignore
-      }
-    }
-    localListeners.forEach((callback) => {
+    const drivers = localDriversSnapshot();
+    localBusListeners.forEach((callback) => {
       try {
         callback(buses);
       } catch (error) {
         // ignore listener errors
       }
     });
+    localDriverListeners.forEach((callback) => {
+      try {
+        callback(drivers);
+      } catch (error) {
+        // ignore listener errors
+      }
+    });
+  }
+
+  // Notify listeners in this tab and signal other tabs; receivers only
+  // re-read storage and never rebroadcast, so there is no message loop.
+  function notifyLocal() {
+    if (channel) {
+      try {
+        channel.postMessage({ type: 'update', at: Date.now() });
+      } catch (error) {
+        // ignore
+      }
+    }
+    deliverLocal();
   }
 
   function saveLocalBuses(buses) {
     writeJson(LOCAL_BUSES_KEY, buses);
-    pushLocalBuses();
+    notifyLocal();
   }
 
   function initLocal() {
@@ -393,7 +1164,7 @@
       try {
         channel = new BroadcastChannel(CHANNEL_NAME);
         channel.addEventListener('message', (event) => {
-          if (!event.data || event.data.type === 'buses') pushLocalBuses();
+          if (!event.data || event.data.type === 'update' || event.data.type === 'buses') deliverLocal();
         });
       } catch (error) {
         channel = null;
@@ -402,7 +1173,7 @@
     if (!localStorageBound) {
       localStorageBound = true;
       window.addEventListener('storage', (event) => {
-        if (event.key === LOCAL_BUSES_KEY) pushLocalBuses();
+        if (event.key === LOCAL_BUSES_KEY || event.key === LOCAL_USERS_KEY) deliverLocal();
       });
     }
   }
@@ -436,6 +1207,7 @@
       users.push(user);
       writeUsers(users);
       setLocalSession(user.id);
+      notifyLocal();
       return publicUser(user);
     },
     async login(payload) {
@@ -452,6 +1224,9 @@
       setLocalSession(user.id);
       return publicUser(user);
     },
+    async signInWithGoogle() {
+      throw makeError('Google Sign-In is only available when Firebase is connected.', 0, 'UNAVAILABLE');
+    },
     async logout() {
       const user = currentLocalUser();
       if (user && user.role === 'driver' && user.travelActive) {
@@ -465,6 +1240,7 @@
         }
       }
       setLocalSession(null);
+      notifyLocal();
     },
     async setBusPlate(plateNumber) {
       const user = currentLocalUser();
@@ -480,7 +1256,9 @@
       }
       const stored = users.find((item) => item.id === user.id);
       stored.busPlateNumber = plate;
+      stored.updatedAt = Date.now();
       writeUsers(users);
+      notifyLocal();
       return publicUser(stored);
     },
     async setTravel(active, location) {
@@ -544,8 +1322,17 @@
     },
     subscribeBuses(callback) {
       initLocal();
-      localListeners.add(callback);
-      return () => localListeners.delete(callback);
+      localBusListeners.add(callback);
+      return () => localBusListeners.delete(callback);
+    },
+    async getDrivers() {
+      initLocal();
+      return localDriversSnapshot();
+    },
+    subscribeDrivers(callback) {
+      initLocal();
+      localDriverListeners.add(callback);
+      return () => localDriverListeners.delete(callback);
     }
   };
 
@@ -555,6 +1342,21 @@
 
   async function detectMode() {
     if (mode) return mode;
+
+    // 1. Firebase (when js/firebase-config.js provides a project config).
+    if (firebaseConfig()) {
+      try {
+        await loadFirebase();
+        mode = 'firebase';
+        return mode;
+      } catch (error) {
+        console.warn('[waypoint] Firebase could not be initialised, falling back:', error && error.message);
+        fb = null;
+        fbReady = null;
+      }
+    }
+
+    // 2. Bundled Node API server (server.js).
     if (window.location.protocol === 'file:') {
       mode = 'local';
       initLocal();
@@ -585,6 +1387,7 @@
   }
 
   function active() {
+    if (mode === 'firebase') return firebase;
     return mode === 'server' ? server : local;
   }
 
@@ -599,13 +1402,17 @@
     me: (...args) => active().me(...args),
     signup: (...args) => active().signup(...args),
     login: (...args) => active().login(...args),
+    signInWithGoogle: (...args) => active().signInWithGoogle(...args),
     logout: (...args) => active().logout(...args),
     setBusPlate: (...args) => active().setBusPlate(...args),
     setTravel: (...args) => active().setTravel(...args),
     sendLocation: (...args) => active().sendLocation(...args),
     getBuses: (...args) => active().getBuses(...args),
     subscribeBuses: (...args) => active().subscribeBuses(...args),
+    getDrivers: (...args) => active().getDrivers(...args),
+    subscribeDrivers: (...args) => active().subscribeDrivers(...args),
     normalizeEmail,
-    normalizePlate
+    normalizePlate,
+    isFirebaseConfigured: () => Boolean(firebaseConfig())
   };
 })();
