@@ -209,9 +209,9 @@ a {
   padding: 24px;
   overflow-y: auto;
   background:
-    radial-gradient(58% 58% at 16% 10%, rgba(52, 120, 255, 0.24), transparent 62%),
-    radial-gradient(48% 54% at 86% 90%, rgba(16, 185, 129, 0.16), transparent 62%),
-    linear-gradient(155deg, rgba(8, 16, 33, 0.62), rgba(15, 23, 42, 0.5));
+    radial-gradient(58% 58% at 16% 10%, rgba(52, 120, 255, 0.16), transparent 62%),
+    radial-gradient(48% 54% at 86% 90%, rgba(16, 185, 129, 0.12), transparent 62%),
+    linear-gradient(155deg, rgba(8, 16, 33, 0.42), rgba(15, 23, 42, 0.32));
 }
 
 body[data-role="guest"] .landing {
@@ -221,8 +221,8 @@ body[data-role="guest"] .landing {
 }
 
 body[data-role="guest"] .app-shell > .map {
-  filter: blur(6px) saturate(0.96) brightness(0.94);
-  transform: scale(1.035);
+  filter: blur(4px) saturate(1) brightness(1.02);
+  transform: scale(1.025);
   pointer-events: none;
 }
 
