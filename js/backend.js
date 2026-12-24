@@ -381,6 +381,38 @@
   async function ensureProfile(instance, user) {
     const existing = await readProfile(instance, user);
     if (existing) {
+      // Reconcile a durable ON TRAVEL flag with the live Realtime Database
+      // record; if the previous session disconnected, stop showing as active.
+      if (existing.role === 'driver' && existing.travelActive) {
+        let liveActive = false;
+        try {
+          const snapshot = await instance.dbMod.get(instance.dbMod.ref(instance.db, `liveDrivers/${user.uid}`));
+          const live = snapshot.val();
+          const liveUpdatedAt = Number(live && live.updatedAt) || 0;
+          liveActive = Boolean(
+            live &&
+            live.travelActive === true &&
+            liveUpdatedAt > 0 &&
+            fbNow() - liveUpdatedAt <= BUS_STALE_MS
+          );
+        } catch (error) {
+          liveActive = false;
+        }
+        if (!liveActive) {
+          const now = fbNow();
+          await Promise.allSettled([
+            instance.fsMod.setDoc(firestoreDoc(instance, 'users', user.uid), {
+              travelActive: false,
+              updatedAt: now
+            }, { merge: true }),
+            instance.fsMod.setDoc(firestoreDoc(instance, 'drivers', user.uid), {
+              travelActive: false,
+              updatedAt: now
+            }, { merge: true })
+          ]);
+          existing.travelActive = false;
+        }
+      }
       fbTravel = { uid: user.uid, active: existing.travelActive };
       return existing;
     }
@@ -840,7 +872,7 @@
         }
         const fix = cleanLocation(location);
         if (!fix) throw makeError('A valid GPS location is required to start travel.', 400, 'INVALID_LOCATION');
-        const driver = {
+        const liveRecord = {
           id: user.uid,
           driverName: profile.name,
           plateNumber: profile.busPlateNumber,
@@ -850,15 +882,42 @@
           accuracy: fix.accuracy,
           speed: fix.speed,
           heading: fix.heading,
-          updatedAt: now,
-          startedAt: now
+          startedAt: now,
+          updatedAt: now
         };
         try {
-          const updates = {};
-          updates[`drivers/${user.uid}`] = driver;
-          updates[`users/${user.uid}/travelActive`] = true;
-          await instance.dbMod.update(instance.dbMod.ref(instance.db), updates);
+          await Promise.all([
+            instance.fsMod.setDoc(firestoreDoc(instance, 'users', user.uid), {
+              travelActive: true,
+              updatedAt: now
+            }, { merge: true }),
+            instance.fsMod.setDoc(firestoreDoc(instance, 'drivers', user.uid), {
+              id: user.uid,
+              driverName: profile.name,
+              plateNumber: profile.busPlateNumber,
+              travelActive: true,
+              startedAt: now,
+              updatedAt: now
+            }, { merge: true }),
+            instance.dbMod.set(instance.dbMod.ref(instance.db, `liveDrivers/${user.uid}`), liveRecord)
+          ]);
         } catch (error) {
+          // Roll back the durable flags and live record if any write failed.
+          const rollbackAt = fbNow();
+          await Promise.allSettled([
+            instance.fsMod.setDoc(firestoreDoc(instance, 'users', user.uid), {
+              travelActive: false,
+              updatedAt: rollbackAt
+            }, { merge: true }),
+            instance.fsMod.setDoc(firestoreDoc(instance, 'drivers', user.uid), {
+              travelActive: false,
+              updatedAt: rollbackAt
+            }, { merge: true }),
+            instance.dbMod.update(instance.dbMod.ref(instance.db, `liveDrivers/${user.uid}`), {
+              travelActive: false,
+              updatedAt: rollbackAt
+            })
+          ]);
           throw firebaseError(error);
         }
         fbTravel = { uid: user.uid, active: true };
@@ -867,11 +926,20 @@
       }
 
       try {
-        const updates = {};
-        updates[`drivers/${user.uid}/travelActive`] = false;
-        updates[`drivers/${user.uid}/updatedAt`] = now;
-        updates[`users/${user.uid}/travelActive`] = false;
-        await instance.dbMod.update(instance.dbMod.ref(instance.db), updates);
+        await Promise.all([
+          instance.fsMod.setDoc(firestoreDoc(instance, 'users', user.uid), {
+            travelActive: false,
+            updatedAt: now
+          }, { merge: true }),
+          instance.fsMod.setDoc(firestoreDoc(instance, 'drivers', user.uid), {
+            travelActive: false,
+            updatedAt: now
+          }, { merge: true }),
+          instance.dbMod.update(instance.dbMod.ref(instance.db, `liveDrivers/${user.uid}`), {
+            travelActive: false,
+            updatedAt: now
+          })
+        ]);
       } catch (error) {
         throw firebaseError(error);
       }
@@ -888,9 +956,9 @@
       }
       const fix = cleanLocation(location);
       try {
-        // `travelActive: true` keeps the driver's ON TRAVEL status in sync
-        // while the bus coordinates are refreshed.
-        await instance.dbMod.update(instance.dbMod.ref(instance.db, `drivers/${user.uid}`), {
+        // Live GPS JSON stays in Realtime Database for instant passenger
+        // updates; Firestore keeps the durable profile and driver documents.
+        await instance.dbMod.update(instance.dbMod.ref(instance.db, `liveDrivers/${user.uid}`), {
           lat: fix.lat,
           lng: fix.lng,
           accuracy: fix.accuracy,
@@ -906,20 +974,24 @@
     },
 
     async getBuses() {
-      const instance = await loadFirebase();
-      try {
-        const snapshot = await instance.dbMod.get(instance.dbMod.ref(instance.db, 'drivers'));
-        return activeBusesFromDrivers(snapshot.val(), fbNow());
-      } catch (error) {
-        throw firebaseError(error);
-      }
+      const drivers = await firebase.getDrivers();
+      return activeBusesFromDrivers(drivers);
     },
 
     async getDrivers() {
       const instance = await loadFirebase();
       try {
-        const snapshot = await instance.dbMod.get(instance.dbMod.ref(instance.db, 'drivers'));
-        return driversFromSnapshot(snapshot.val(), fbNow());
+        const [fsSnapshot, liveSnapshot, legacySnapshot] = await Promise.all([
+          instance.fsMod.getDocs(instance.fsMod.collection(instance.fs, 'drivers')),
+          instance.dbMod.get(instance.dbMod.ref(instance.db, 'liveDrivers')),
+          instance.dbMod.get(instance.dbMod.ref(instance.db, 'drivers')).catch(() => null)
+        ]);
+        return mergeDrivers(
+          firestoreDriversObject(fsSnapshot),
+          liveSnapshot ? liveSnapshot.val() : null,
+          legacySnapshot ? legacySnapshot.val() : null,
+          fbNow()
+        );
       } catch (error) {
         throw firebaseError(error);
       }
@@ -927,52 +999,75 @@
 
     subscribeBuses(callback) {
       return firebase.subscribeDrivers((drivers) => {
-        callback(drivers.filter((driver) => driver.travelActive).map((driver) => ({
-          id: driver.id,
-          driverName: driver.driverName,
-          plateNumber: driver.plateNumber,
-          lat: driver.lat,
-          lng: driver.lng,
-          accuracy: driver.accuracy,
-          speed: driver.speed,
-          heading: driver.heading,
-          updatedAt: driver.updatedAt,
-          startedAt: driver.updatedAt,
-          active: true
-        })));
+        callback(activeBusesFromDrivers(drivers));
       });
     },
 
     subscribeDrivers(callback) {
       let cancelled = false;
-      let unsubscribe = () => {};
+      let unsubscribers = [];
+      let fsDrivers = {};
+      let liveDrivers = null;
+      let legacyDrivers = null;
+
+      const emit = () => {
+        if (cancelled) return;
+        try {
+          callback(mergeDrivers(fsDrivers, liveDrivers, legacyDrivers, fbNow()));
+        } catch (error) {
+          // Ignore listener errors; polling keeps the list fresh.
+        }
+      };
+
       loadFirebase()
         .then((instance) => {
           if (cancelled) return;
-          unsubscribe = instance.dbMod.onValue(
-            instance.dbMod.ref(instance.db, 'drivers'),
+          const unsubscribeFs = instance.fsMod.onSnapshot(
+            instance.fsMod.collection(instance.fs, 'drivers'),
             (snapshot) => {
-              try {
-                callback(driversFromSnapshot(snapshot.val(), fbNow()));
-              } catch (error) {
-                // Ignore listener errors; polling keeps the list fresh.
-              }
+              fsDrivers = firestoreDriversObject(snapshot);
+              emit();
             },
             (error) => {
-              console.warn('[waypoint] Live driver subscription failed:', error && error.message);
+              console.warn('[waypoint] Live Firestore driver subscription failed:', error && error.message);
             }
           );
+          const unsubscribeLive = instance.dbMod.onValue(
+            instance.dbMod.ref(instance.db, 'liveDrivers'),
+            (snapshot) => {
+              liveDrivers = snapshot.val();
+              emit();
+            },
+            (error) => {
+              console.warn('[waypoint] Live Realtime Database subscription failed:', error && error.message);
+            }
+          );
+          const unsubscribeLegacy = instance.dbMod.onValue(
+            instance.dbMod.ref(instance.db, 'drivers'),
+            (snapshot) => {
+              legacyDrivers = snapshot.val();
+              emit();
+            },
+            () => {
+              // Legacy directory is optional.
+            }
+          );
+          unsubscribers = [unsubscribeFs, unsubscribeLive, unsubscribeLegacy];
         })
         .catch((error) => {
           console.warn('[waypoint] Live driver subscription failed:', error && error.message);
         });
+
       return () => {
         cancelled = true;
-        try {
-          unsubscribe();
-        } catch (error) {
-          // ignore
-        }
+        unsubscribers.forEach((unsubscribe) => {
+          try {
+            unsubscribe();
+          } catch (error) {
+            // ignore
+          }
+        });
+        unsubscribers = [];
       };
     }
   };

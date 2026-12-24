@@ -1,8 +1,9 @@
 /* ==========================================================================
    Waypoint Maps — Firebase configuration
    Loaded before js/backend.js. When this config is present and the Firebase
-   SDK can be loaded, accounts (Firebase Authentication) and live bus
-   coordinates (Firebase Realtime Database) are handled by Firebase.
+   SDK can be loaded, accounts (Firebase Authentication), profile/plate/driver
+   documents (Cloud Firestore), and live bus coordinates (Firebase Realtime
+   Database) are handled by Firebase.
 
    Set window.WAYPOINT_FIREBASE_CONFIG = null to disable Firebase and fall
    back to server.js or the browser-local demo store.

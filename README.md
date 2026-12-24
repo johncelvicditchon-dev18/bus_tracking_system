@@ -2,7 +2,7 @@
 
 A standalone, responsive interactive map page built with **HTML, CSS, vanilla JavaScript, Leaflet 1.9.4, and MapLibre GL JS 5**. It opens on a Google Maps–style **satellite hybrid** view of Tangub City, Misamis Occidental, and can switch to a street map with building footprints, land use, and an OpenStreetMap tree overlay.
 
-It lives in its own folder and has no build step: Leaflet and MapLibre GL JS (with the Leaflet plugin) are self-hosted under `vendor/`, the map code is in `js/app.js`, and accounts + live bus tracking are handled by **Firebase Authentication and Firebase Realtime Database** through `js/firebase-config.js`, `js/backend.js`, `js/auth.js`, and `js/tracking.js`. An optional zero-dependency Node server (`server.js`) and a browser-local demo store remain as fallbacks.
+It lives in its own folder and has no build step: Leaflet and MapLibre GL JS (with the Leaflet plugin) are self-hosted under `vendor/`, the map code is in `js/app.js`, and accounts + live bus tracking are handled by **Firebase Authentication, Cloud Firestore, and Firebase Realtime Database** through `js/firebase-config.js`, `js/backend.js`, `js/auth.js`, and `js/tracking.js`. An optional zero-dependency Node server (`server.js`) and a browser-local demo store remain as fallbacks.
 
 ## Features
 
@@ -45,18 +45,29 @@ and open <http://localhost:8080/signup.html>. Use `localhost` or HTTPS so the br
 
 #### Firebase data model
 
+Firebase uses **Cloud Firestore** for durable, organized documents and **Realtime Database** for the fast-changing live GPS JSON.
+
+**Cloud Firestore documents**
+
+| Document | Written by | Contents |
+| --- | --- | --- |
+| `users/{uid}` | the signed-in user | `uid`, `name`, `email`, `role` (`passenger` / `driver`), `busPlateNumber`, `travelActive`, `provider` (`google.com` for Google accounts), `createdAt`, `updatedAt` |
+| `plates/{plate}` | the driver who owns it | `plate`, `uid`, `updatedAt` — claimed inside a Firestore transaction so two drivers cannot register the same Bus Plate ID |
+| `drivers/{uid}` | the signed-in driver | `id`, `driverName`, `plateNumber`, `travelActive` (ON TRAVEL / OFF TRAVEL), `startedAt`, `createdAt`, `updatedAt` |
+
+**Realtime Database JSON**
+
 | Path | Written by | Contents |
 | --- | --- | --- |
-| `users/{uid}` | the signed-in user | `name`, `email`, `role` (`passenger` / `driver`), `busPlateNumber`, `travelActive`, `provider` (`google.com` for Google accounts), `createdAt` |
-| `plates/{plate}` | the driver who owns it | `uid` — claimed inside a transaction so two drivers cannot register the same Bus Plate ID |
-| `drivers/{uid}` | the signed-in driver | `id`, `driverName`, `plateNumber`, `travelActive` (ON TRAVEL / OFF TRAVEL), `lat` (latitude), `lng` (longitude), `accuracy`, `speed`, `heading`, `startedAt`, `updatedAt` |
-| `buses/{uid}` | legacy | Older schema kept in the rules for compatibility; the current client reads and writes `drivers/{uid}` instead. |
+| `liveDrivers/{uid}` | the signed-in driver | `id`, `driverName`, `plateNumber`, `travelActive`, `lat`, `lng`, `accuracy`, `speed`, `heading`, `startedAt`, `updatedAt` — the live bus position passengers listen to |
+| `users/{uid}/travelActive` | onDisconnect mirror | Set to `false` automatically when the driver's connection drops |
+| `users/{uid}`, `plates/{plate}`, `drivers/{uid}`, `buses/{uid}` (legacy) | previous schema | Kept readable in the rules so existing Realtime Database profiles migrate to Firestore on next sign-in. |
 
-- **Sign up / login** use Firebase `createUserWithEmailAndPassword` / `signInWithEmailAndPassword`. Passengers can also use **Continue with Google** (`signInWithPopup` with `GoogleAuthProvider` and `prompt: 'select_account'`), which creates a passenger profile on first sign-in. Passwords are managed by Firebase Authentication and never written to the database. Sessions persist across reloads through Firebase Auth.
-- **Driver registration** — a driver's account, `users/{uid}` profile, `drivers/{uid}` public record (initial status OFF TRAVEL), and `plates/{plate}` reservation are created together. If the plate is already taken or the database write fails, the half-created Firebase Auth user is deleted so the driver can try again with a different plate.
-- **Travel status + coordinates** — the driver dashboard's ON TRAVEL / OFF TRAVEL switch calls `setTravel(true | false)`, which updates `drivers/{uid}/travelActive` (and `users/{uid}/travelActive`). While travelling, the driver's device writes `lat`, `lng`, `accuracy`, `speed`, `heading`, `travelActive: true`, and `updatedAt` to `drivers/{uid}` about every 2 seconds. Passengers listen to `drivers` with `onValue`, so both the driver travel-status list and the live bus markers update in real time.
-- **Going offline** — switching OFF TRAVEL, signing out, or leaving the page sets `travelActive` to `false`; Firebase `onDisconnect` handlers also set it to `false` if the connection drops. A driver is shown as ON TRAVEL only while `travelActive` is `true` and the last update is less than two minutes old; otherwise passengers see OFF TRAVEL.
-- `js/firebase-config.js` holds the public web-app config (it is normal for this to be visible in client code; security comes from Authentication plus the database rules). Set `window.WAYPOINT_FIREBASE_CONFIG = null` there to disable Firebase and use the fallbacks below.
+- **Sign up / login** use Firebase `createUserWithEmailAndPassword` / `signInWithEmailAndPassword`. Passengers can also use **Continue with Google** (`signInWithPopup` with `GoogleAuthProvider` and `prompt: 'select_account'`), which creates a passenger document on first sign-in. Passwords are managed by Firebase Authentication and never written to the database. Sessions persist across reloads through Firebase Auth.
+- **Driver registration** — a driver's account, `users/{uid}` Firestore document, `drivers/{uid}` public document (initial status OFF TRAVEL), and `plates/{plate}` reservation are created together. If the plate is already taken or a write fails, the Firestore documents and plate are rolled back and the half-created Firebase Auth user is deleted so the driver can try again with a different plate.
+- **Travel status + coordinates** — the driver dashboard's ON TRAVEL / OFF TRAVEL switch calls `setTravel(true | false)`, which updates `users/{uid}` and `drivers/{uid}` in Firestore plus `liveDrivers/{uid}` in Realtime Database. While travelling, the driver's device writes `lat`, `lng`, `accuracy`, `speed`, `heading`, `travelActive: true`, and `updatedAt` to `liveDrivers/{uid}` about every 2 seconds. Passengers subscribe to the Firestore `drivers` directory and the Realtime Database `liveDrivers` JSON, merge both, and update the driver travel-status list and live bus markers in real time.
+- **Going offline** — switching OFF TRAVEL or signing out sets `travelActive` to `false` in both Firestore and Realtime Database; Realtime Database `onDisconnect` handlers also set `liveDrivers/{uid}/travelActive` to `false` if the connection drops. A driver is shown as ON TRAVEL only while `travelActive` is `true` and the last update is less than two minutes old; otherwise passengers see OFF TRAVEL.
+- `js/firebase-config.js` holds the public web-app config (it is normal for this to be visible in client code; security comes from Authentication plus Firestore rules and Realtime Database rules). Set `window.WAYPOINT_FIREBASE_CONFIG = null` there to disable Firebase and use the fallbacks below.
 
 ### Fallback: bundled Node account + live tracking server
 
@@ -147,8 +158,9 @@ map/
 ├── index.html              Map page shell, inline SVG icon sprite, panels and controls
 ├── login.html              Sign-in page (Gmail + password, Continue with Google)
 ├── signup.html             Sign-up page (passenger Google / Gmail + password; driver full name, Gmail, password, Bus Plate ID)
+├── firestore.rules         Firebase Cloud Firestore security rules (publish before use)
 ├── database.rules.json     Firebase Realtime Database security rules (publish before use)
-├── firebase.json           Minimal Firebase CLI config (`firebase deploy --only database`)
+├── firebase.json           Firebase CLI config (`firebase deploy --only firestore:rules,database`)
 ├── server.js               Optional zero-dependency Node fallback server: static files, account API, live buses, SSE
 ├── api/
 │   └── health              Static probe answered by server.js at `/api/health`; on plain static hosts it returns `waypoint-static` so the app switches to demo mode without a console error
@@ -160,7 +172,7 @@ map/
 ├── js/
 │   ├── app.js              Map setup, basemaps/satellite style, tree overlay, search, pins, geolocation, routing, UI wiring
 │   ├── firebase-config.js  Firebase web app config + pinned SDK version (loaded before backend.js)
-│   ├── backend.js          Account + live bus adapter (Firebase Auth + Realtime Database, Node API client, or browser-local demo store)
+│   ├── backend.js          Account + live bus adapter (Firebase Auth + Firestore + Realtime Database, Node API client, or browser-local demo store)
 │   ├── auth.js             Login and sign-up form validation, Google sign-in button, session banner
 │   └── tracking.js         Account chip, live bus list + driver travel status, driver ON/OFF TRAVEL switch, GPS sharing
 ├── vendor/
