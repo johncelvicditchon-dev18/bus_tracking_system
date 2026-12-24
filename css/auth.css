@@ -482,6 +482,11 @@ body.auth-page {
   font-weight: 700;
 }
 
+.auth-input-shell--name input {
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
 .auth-field.has-error .auth-input-shell {
   border-color: #e5484d;
   background: #fffafa;

@@ -64,7 +64,21 @@
   }
 
   function normalizeName(value) {
-    return String(value || '').trim().replace(/\s+/g, ' ');
+    return String(value || '').trim().replace(/\s+/g, ' ').toUpperCase();
+  }
+
+  function forceUppercaseInput(input) {
+    if (!input || input.value === input.value.toUpperCase()) return;
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    input.value = input.value.toUpperCase();
+    if (typeof start === 'number' && typeof end === 'number') {
+      try {
+        input.setSelectionRange(start, end);
+      } catch (error) {
+        // Some input types do not support selection ranges.
+      }
+    }
   }
 
   function initialsOf(name, email) {
@@ -171,6 +185,7 @@
 
   Object.keys(fields).forEach((name) => {
     fields[name].input.addEventListener('input', () => {
+      if (name === 'name') forceUppercaseInput(fields.name.input);
       clearFieldError(name);
       hideFormError();
     });

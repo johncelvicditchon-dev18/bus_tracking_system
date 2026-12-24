@@ -118,12 +118,12 @@
         <form id="auth-form" class="auth-form" novalidate>
           <div class="auth-field" data-field="name">
             <div class="auth-field-label-row">
-              <label for="name">Full name</label>
+              <label for="name">Full Name</label>
               <span>Shown on the map</span>
             </div>
-            <div class="auth-input-shell">
+            <div class="auth-input-shell auth-input-shell--name">
               <svg class="icon" aria-hidden="true"><use href="#i-user"></use></svg>
-              <input id="name" name="name" type="text" autocomplete="name" placeholder="Juan Dela Cruz" maxlength="60" required aria-describedby="name-error">
+              <input id="name" name="name" type="text" autocomplete="name" autocapitalize="characters" placeholder="JUAN DELA CRUZ" maxlength="60" required aria-describedby="name-error">
             </div>
             <p id="name-error" class="auth-field-error" role="alert" hidden></p>
           </div>
