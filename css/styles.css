@@ -280,18 +280,11 @@ body[data-role="guest"] .leaflet-control-container {
 .landing-brand-mark {
   width: 42px;
   height: 42px;
-  display: grid;
-  place-items: center;
-  border-radius: 14px;
-  color: #ffffff;
-  background: linear-gradient(145deg, #3478ff 0%, #1b56d8 100%);
-  box-shadow: 0 8px 18px rgba(37, 99, 235, 0.32);
-}
-
-.landing-brand-mark svg {
-  width: 26px;
-  height: 26px;
   display: block;
+  flex: none;
+  border-radius: 12px;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 12px rgba(20, 60, 160, 0.28));
 }
 
 .landing-brand-name {
@@ -510,12 +503,7 @@ body[data-role="guest"] .leaflet-control-container {
   .landing-brand-mark {
     width: 36px;
     height: 36px;
-    border-radius: 12px;
-  }
-
-  .landing-brand-mark svg {
-    width: 22px;
-    height: 22px;
+    border-radius: 10px;
   }
 
   .landing-card h1 {
@@ -779,18 +767,11 @@ body[data-role="guest"] .leaflet-control-container {
 .brand-mark {
   width: 36px;
   height: 36px;
-  display: grid;
-  place-items: center;
-  border-radius: 12px;
-  color: #ffffff;
-  background: linear-gradient(145deg, #3478ff 0%, #1b56d8 100%);
-  box-shadow: 0 5px 12px rgba(37, 99, 235, 0.3);
-}
-
-.brand-mark svg {
-  width: 23px;
-  height: 23px;
   display: block;
+  flex: none;
+  border-radius: 10px;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 9px rgba(20, 60, 160, 0.28));
 }
 
 .brand-name {
@@ -2370,12 +2351,7 @@ body[data-role="guest"] .leaflet-control-container {
   .brand-mark {
     width: 34px;
     height: 34px;
-    border-radius: 11px;
-  }
-
-  .brand-mark svg {
-    width: 22px;
-    height: 22px;
+    border-radius: 10px;
   }
 
   .brand-name {

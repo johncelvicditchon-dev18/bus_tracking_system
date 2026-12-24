@@ -76,7 +76,7 @@ Waypoint Maps is installable on Android, iOS, and desktop browsers:
 - `manifest.webmanifest` defines the standalone app name, theme colors, icons, and shortcuts to **Sign in** and **Create account**.
 - `sw.js` caches the app shell (`index.html`, `login.html`, `signup.html`, CSS, JS, vendor libraries, and icons) for fast launches and an offline fallback page (`offline.html`). Live data — Firebase, map tiles, `/api` requests, and geolocation — always goes to the network.
 - `js/pwa.js` registers the service worker and shows an **Install app** button when the browser fires `beforeinstallprompt`.
-- `icons/` contains the SVG, 192px/512px, maskable, and Apple touch icons.
+- `icons/` contains the app logo in SVG, 192px/512px, maskable, and Apple touch formats, plus the browser favicon PNGs. `favicon.ico` at the site root covers legacy browser requests. The same logo is used for the in-app brand marks on the map, sign-in, sign-up, and offline pages.
 
 Service workers require **HTTPS** or `localhost`. When deploying, serve the site over HTTPS so installation and offline caching work.
 
@@ -173,9 +173,10 @@ map/
 ├── database.rules.json     Firebase Realtime Database security rules (publish before use)
 ├── firebase.json           Firebase CLI config (`firebase deploy --only firestore:rules,database`)
 ├── manifest.webmanifest    PWA manifest (standalone display, icons, shortcuts)
+├── favicon.ico             Multi-size browser favicon (16/32/48)
 ├── sw.js                   Service worker: app-shell cache + offline fallback
 ├── offline.html            Offline fallback page served by the service worker
-├── icons/                  PWA icons (SVG, 192/512 PNG, maskable, Apple touch)
+├── icons/                  App icon set (SVG, 192/512 PNG, maskable, Apple touch, favicon PNGs)
 ├── server.js               Optional zero-dependency Node fallback server: static files, account API, live buses, SSE
 ├── api/
 │   └── health              Static probe answered by server.js at `/api/health`; on plain static hosts it returns `waypoint-static` so the app switches to demo mode without a console error

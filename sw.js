@@ -7,7 +7,7 @@
 'use strict';
 
 const CACHE_PREFIX = 'waypoint-pwa-';
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v3';
 const STATIC_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}-static`;
 const PAGE_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}-pages`;
 const OFFLINE_URL = new URL('./offline.html', self.registration.scope).href;
@@ -37,6 +37,10 @@ const PRECACHE_URLS = [
   './vendor/maplibre/maplibre-gl.css',
   './vendor/maplibre/maplibre-gl.js',
   './vendor/maplibre/leaflet-maplibre-gl.js',
+  './favicon.ico',
+  './icons/favicon-16x16.png',
+  './icons/favicon-32x32.png',
+  './icons/favicon-48x48.png',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',

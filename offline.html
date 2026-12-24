@@ -6,6 +6,12 @@
   <meta name="theme-color" content="#2563eb">
   <meta name="robots" content="noindex">
   <title>Offline — Waypoint Maps</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16x16.png">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <style>
     :root {
       color-scheme: light;
@@ -39,14 +45,10 @@
       width: 58px;
       height: 58px;
       margin: 0 auto 18px;
-      display: grid;
-      place-items: center;
-      border-radius: 18px;
-      color: #ffffff;
-      background: linear-gradient(145deg, #3b82f6 0%, #1d4ed8 100%);
-      box-shadow: 0 10px 22px rgba(37, 99, 235, 0.32);
+      display: block;
+      border-radius: 16px;
+      filter: drop-shadow(0 8px 16px rgba(20, 60, 160, 0.3));
     }
-    .mark svg { width: 32px; height: 32px; display: block; }
     h1 { margin: 0 0 10px; font-size: 24px; letter-spacing: -0.035em; }
     p { margin: 0 0 22px; color: var(--muted); font-size: 14px; line-height: 1.6; }
     a {
@@ -68,9 +70,7 @@
 </head>
 <body>
   <main class="card">
-    <div class="mark" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none"><path d="M12 21.2s6.6-5.4 6.6-10.8a6.6 6.6 0 1 0-13.2 0c0 5.4 6.6 10.8 6.6 10.8Z" fill="currentColor"/><circle cx="12" cy="10.2" r="2.5" fill="#1d55d8"/></svg>
-    </div>
+    <img class="mark" src="icons/icon.svg" alt="" width="58" height="58">
     <h1>You’re offline</h1>
     <p>Waypoint Maps needs an internet connection to load the live map and bus positions. Check your connection and try again.</p>
     <a href="index.html">Try again</a>

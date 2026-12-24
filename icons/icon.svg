@@ -1,11 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Waypoint Maps">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#3b82f6"/>
-      <stop offset="1" stop-color="#1d4ed8"/>
+      <stop offset="0" stop-color="#316bea"/>
+      <stop offset="0.35" stop-color="#2457cc"/>
+      <stop offset="0.7" stop-color="#1b45ae"/>
+      <stop offset="1" stop-color="#0c2e82"/>
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <path d="M256 424s136-112 136-224a136 136 0 1 0-272 0c0 112 136 224 136 224Z" fill="#ffffff"/>
-  <circle cx="256" cy="200" r="48" fill="#1d55d8"/>
+  <rect width="512" height="512" rx="90" fill="url(#bg)"/>
+  <ellipse cx="256" cy="434" rx="126" ry="29" fill="none" stroke="#6583cc" stroke-width="7" opacity="0.8"/>
+  <ellipse cx="256" cy="438" rx="62" ry="17" fill="#0d2a6b" opacity="0.9"/>
+  <path d="M256 48c-88 0-159 69-159 156 0 68 54 126 159 230 105-104 159-162 159-230 0-87-71-156-159-156Z" fill="#ffffff"/>
+  <g fill="#152c58">
+    <path d="M174 170h-9a9 9 0 0 0-9 9v32" fill="none" stroke="#152c58" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M338 170h9a9 9 0 0 1 9 9v32" fill="none" stroke="#152c58" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="189" y="272" width="34" height="33" rx="13"/>
+    <rect x="289" y="272" width="34" height="33" rx="13"/>
+    <rect x="174" y="112" width="164" height="186" rx="30"/>
+  </g>
+  <rect x="191" y="154" width="131" height="76" rx="13" fill="#ffffff"/>
+  <rect x="253" y="154" width="7" height="76" fill="#152c58"/>
+  <rect x="216" y="126" width="80" height="15" rx="7.5" fill="#ffb21a"/>
+  <rect x="194" y="250" width="34" height="14" rx="7" fill="#ffb21a"/>
+  <rect x="284" y="250" width="34" height="14" rx="7" fill="#ffb21a"/>
+  <rect x="239" y="253" width="35" height="8" rx="4" fill="#ffffff"/>
 </svg>
