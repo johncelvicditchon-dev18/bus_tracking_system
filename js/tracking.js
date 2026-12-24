@@ -541,7 +541,7 @@
     // a passenger is reading it or reaching for its buttons.
     function update(nextBus) {
       currentBus = nextBus;
-      title.textContent = `Bus ${nextBus.plateNumber || '—'}`;
+      title.textContent = `Plate Number: ${nextBus.plateNumber || '—'}`;
       driverName.textContent = nextBus.driverName || 'Unknown driver';
       speedText.textContent = formatSpeed(nextBus.speed);
       updatedText.textContent = `Updated ${formatRelative(nextBus.updatedAt)}`;
