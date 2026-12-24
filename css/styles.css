@@ -156,17 +156,9 @@ a {
   cursor: crosshair;
 }
 
+/* Attribution control is intentionally disabled in js/app.js. */
 .leaflet-container .leaflet-control-attribution {
-  margin: 0 8px 8px 0;
-  padding: 3px 7px;
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.86);
-  color: #526071;
-  font-family: var(--font);
-  font-size: 10.5px;
-  line-height: 1.4;
-  backdrop-filter: blur(8px);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  display: none !important;
 }
 
 .leaflet-container .leaflet-control-attribution a {

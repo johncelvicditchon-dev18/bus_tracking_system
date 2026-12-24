@@ -101,7 +101,7 @@
     minZoom: 3,
     maxZoom: 19,
     zoomControl: false,
-    attributionControl: true,
+    attributionControl: false,
     maxBounds: [[-85, -180], [85, 180]],
     maxBoundsViscosity: 0.9,
     zoomAnimation: !prefersReducedMotion,
@@ -977,7 +977,7 @@
 
     maplibreMap.setStyle(cloneStyle(nextStyle));
     setAttributionText(attributionFor(mode));
-    map.attributionControl._update && map.attributionControl._update();
+    if (map.attributionControl && map.attributionControl._update) map.attributionControl._update();
 
     const finish = () => finishBasemapSwitch(token);
     maplibreMap.once('idle', finish);
@@ -1085,8 +1085,8 @@
       const initialStyle = basemap.mode === 'satellite' ? basemap.satelliteStyle : basemap.styleData;
       glLayer = L.maplibreGL({
         style: cloneStyle(initialStyle),
-        // Attribution is managed by setAttributionText() so it always matches the active basemap.
-        attributionControl: { customAttribution: '' }
+        // The Leaflet attribution control is disabled for this app.
+        attributionControl: false
       }).addTo(map);
       maplibreMap = glLayer.getMaplibreMap();
       window.__WM_DEBUG__ = { map, getGl: () => maplibreMap, basemap };
