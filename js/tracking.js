@@ -793,6 +793,7 @@
 
     const avatar = el('span', 'driver-item-avatar');
     avatar.setAttribute('aria-hidden', 'true');
+    avatar.appendChild(iconSvg('driver'));
 
     const text = el('span', 'driver-item-text');
     const name = el('strong', 'driver-item-name');
@@ -823,7 +824,6 @@
 
     item.root.classList.toggle('is-on', active);
     item.root.classList.toggle('is-off', !active);
-    item.avatar.textContent = initialsOf(name);
     item.name.textContent = name;
     item.plate.textContent = `Bus ${plate}`;
     item.updated.dataset.updatedAt = String(driver.updatedAt || 0);

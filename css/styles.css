@@ -3111,6 +3111,12 @@ body[data-role="driver"] .role-dot {
   letter-spacing: 0.01em;
 }
 
+.driver-item-avatar .icon {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.9;
+}
+
 .driver-item.is-on .driver-item-avatar {
   background: linear-gradient(150deg, #18b98c, #0b8766);
   color: #ffffff;
