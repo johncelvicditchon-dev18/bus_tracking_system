@@ -221,7 +221,7 @@ body[data-role="guest"] .landing {
 }
 
 body[data-role="guest"] .app-shell > .map {
-  filter: blur(1px) saturate(1) brightness(1.01);
+  filter: blur(1.5px) saturate(1) brightness(1.02);
   transform: scale(1.025);
   pointer-events: none;
 }
