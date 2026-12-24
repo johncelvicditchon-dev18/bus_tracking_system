@@ -478,13 +478,12 @@
       className: 'waypoint-div-icon bus-div-icon',
       html:
         '<div class="bus-marker">' +
-        '<span class="bus-marker-pulse"></span>' +
-        '<span class="bus-marker-body"><svg class="icon" aria-hidden="true"><use href="#i-bus"></use></svg></span>' +
+        '<svg class="bus-marker-svg" viewBox="0 0 84 72" aria-hidden="true" focusable="false"><use href="#i-bus-3d"></use></svg>' +
         `<span class="bus-marker-plate">${plate}</span>` +
         '</div>',
-      iconSize: [40, 40],
-      iconAnchor: [20, 20],
-      popupAnchor: [0, -26]
+      iconSize: [76, 72],
+      iconAnchor: [38, 64],
+      popupAnchor: [0, -62]
     });
   }
 

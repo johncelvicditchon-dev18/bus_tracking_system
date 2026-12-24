@@ -2521,43 +2521,35 @@ body[data-role="driver"] .role-dot {
 
 .bus-marker {
   position: relative;
-  width: 40px;
-  height: 40px;
-}
-
-.bus-marker-pulse {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: rgba(220, 38, 38, 0.34);
-  animation: busPulse 2.1s ease-out infinite;
-}
-
-.bus-marker-body {
-  position: relative;
-  width: 40px;
-  height: 40px;
+  width: 76px;
+  height: 72px;
   display: grid;
   place-items: center;
-  border-radius: 50%;
-  background: linear-gradient(150deg, #f05252 0%, #c81e1e 100%);
-  border: 3px solid #ffffff;
-  color: #ffffff;
-  box-shadow: 0 6px 14px rgba(127, 29, 29, 0.42), 0 0 0 1px rgba(220, 38, 38, 0.26);
+  overflow: visible;
 }
 
-.bus-marker-body .icon {
-  width: 19px;
-  height: 19px;
-  stroke-width: 2.1;
+.bus-marker-svg {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 72px;
+  height: 62px;
+  overflow: visible;
+  transform-origin: 50% 88%;
+  filter: drop-shadow(0 5px 4px rgba(15, 23, 42, 0.28));
+  transition: transform 0.16s ease;
+}
+
+.leaflet-marker-icon:hover .bus-marker-svg {
+  transform: translateY(-2px) scale(1.04);
 }
 
 .bus-marker-plate {
   position: absolute;
-  top: calc(100% + 3px);
+  top: calc(100% - 9px);
   left: 50%;
   transform: translateX(-50%);
-  padding: 2px 7px 3px;
+  padding: 2px 8px 3px;
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.97);
   border: 1px solid rgba(15, 23, 42, 0.06);
@@ -2569,12 +2561,6 @@ body[data-role="driver"] .role-dot {
   line-height: 1.25;
   white-space: nowrap;
   box-shadow: 0 3px 9px rgba(15, 23, 42, 0.22);
-}
-
-@keyframes busPulse {
-  0% { transform: scale(0.8); opacity: 0.85; }
-  75% { transform: scale(1.95); opacity: 0; }
-  100% { transform: scale(1.95); opacity: 0; }
 }
 
 /* Live bus popup */
