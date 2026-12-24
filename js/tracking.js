@@ -481,9 +481,9 @@
         '<svg class="bus-marker-svg" viewBox="0 0 128 96" aria-hidden="true" focusable="false"><use href="#i-bus-3d"></use></svg>' +
         `<span class="bus-marker-plate">${plate}</span>` +
         '</div>',
-      iconSize: [92, 78],
-      iconAnchor: [46, 68],
-      popupAnchor: [0, -68]
+      iconSize: [60, 50],
+      iconAnchor: [30, 44],
+      popupAnchor: [0, -46]
     });
   }
 
