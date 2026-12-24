@@ -2181,46 +2181,61 @@
     state.focusToken += 1;
     map.closePopup();
 
-    if (!state.userMarker) {
-      state.userMarker = L.marker(latlng, {
-        icon: createUserMarkerIcon(),
-        title: 'Your current location',
-        alt: 'Your current location',
-        zIndexOffset: 1000,
-        keyboard: true,
-        riseOnHover: true
-      }).addTo(map);
-    } else {
-      state.userMarker.setLatLng(latlng);
-    }
+    // Drivers use the live red bus marker as their map presence. Never add the
+    // blue passenger-style "YOU ARE HERE!" marker or accuracy ring for them.
+    const isDriverSession = document.body.dataset.role === 'driver';
 
-    if (Number.isFinite(accuracy) && accuracy > 0) {
-      if (!state.userAccuracy) {
-        state.userAccuracy = L.circle(latlng, {
-          radius: accuracy,
-          color: '#2563eb',
-          weight: 1,
-          opacity: 0.22,
-          fillColor: '#2563eb',
-          fillOpacity: 0.08,
-          interactive: false
-        }).addTo(layers.accuracy);
-      } else {
-        state.userAccuracy.setLatLng(latlng).setRadius(accuracy);
+    if (isDriverSession) {
+      if (state.userMarker) {
+        map.removeLayer(state.userMarker);
+        state.userMarker = null;
       }
-    }
+      if (state.userAccuracy) {
+        layers.accuracy.removeLayer(state.userAccuracy);
+        state.userAccuracy = null;
+      }
+    } else {
+      if (!state.userMarker) {
+        state.userMarker = L.marker(latlng, {
+          icon: createUserMarkerIcon(),
+          title: 'Your current location',
+          alt: 'Your current location',
+          zIndexOffset: 1000,
+          keyboard: true,
+          riseOnHover: true
+        }).addTo(map);
+      } else {
+        state.userMarker.setLatLng(latlng);
+      }
 
-    if (!state.userMarker.getTooltip()) {
-      state.userMarker.bindTooltip('YOU ARE HERE!', {
-        permanent: true,
-        direction: 'top',
-        offset: [0, -17],
-        className: 'user-location-tooltip',
-        opacity: 1
-      });
-    }
+      if (Number.isFinite(accuracy) && accuracy > 0) {
+        if (!state.userAccuracy) {
+          state.userAccuracy = L.circle(latlng, {
+            radius: accuracy,
+            color: '#2563eb',
+            weight: 1,
+            opacity: 0.22,
+            fillColor: '#2563eb',
+            fillOpacity: 0.08,
+            interactive: false
+          }).addTo(layers.accuracy);
+        } else {
+          state.userAccuracy.setLatLng(latlng).setRadius(accuracy);
+        }
+      }
 
-    attachPopup(state.userMarker, buildUserPopup(latlng, accuracy));
+      if (!state.userMarker.getTooltip()) {
+        state.userMarker.bindTooltip('YOU ARE HERE!', {
+          permanent: true,
+          direction: 'top',
+          offset: [0, -17],
+          className: 'user-location-tooltip',
+          opacity: 1
+        });
+      }
+
+      attachPopup(state.userMarker, buildUserPopup(latlng, accuracy));
+    }
 
     const targetZoom = Math.max(map.getZoom(), 15);
     if (prefersReducedMotion) {

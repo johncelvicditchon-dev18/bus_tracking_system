@@ -478,12 +478,12 @@
       className: 'waypoint-div-icon bus-div-icon',
       html:
         '<div class="bus-marker">' +
-        '<svg class="bus-marker-svg" viewBox="0 0 84 72" aria-hidden="true" focusable="false"><use href="#i-bus-3d"></use></svg>' +
+        '<svg class="bus-marker-svg" viewBox="0 0 128 96" aria-hidden="true" focusable="false"><use href="#i-bus-3d"></use></svg>' +
         `<span class="bus-marker-plate">${plate}</span>` +
         '</div>',
-      iconSize: [76, 72],
-      iconAnchor: [38, 64],
-      popupAnchor: [0, -62]
+      iconSize: [92, 78],
+      iconAnchor: [46, 68],
+      popupAnchor: [0, -68]
     });
   }
 
@@ -493,7 +493,7 @@
 
     const head = el('div', 'popup-head');
     const eyebrow = el('span', 'popup-eyebrow popup-eyebrow--green');
-    eyebrow.appendChild(iconSvg('bus'));
+    eyebrow.appendChild(iconSvg('bus-3d', 'bus-popup-icon'));
     eyebrow.appendChild(document.createTextNode(' ON TRAVEL'));
     const title = el('h3', 'popup-title');
     head.append(eyebrow, title);
