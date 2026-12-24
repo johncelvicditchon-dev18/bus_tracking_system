@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="theme-color" content="#ffffff">
-  <meta name="description" content="Waypoint Maps — explore places, search addresses, drop pins, and get driving directions with OpenStreetMap.">
-  <title>Waypoint Maps — Explore &amp; Get Directions</title>
+  <meta name="description" content="Waypoint Maps — track live buses in real time. Sign in as a passenger to follow running buses or as a driver to share your route.">
+  <title>Waypoint Maps — Live Bus Tracking</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%232563eb'/%3E%3Cpath d='M32 53s17-14 17-28a17 17 0 1 0-34 0c0 14 17 28 17 28Z' fill='%23fff'/%3E%3Ccircle cx='32' cy='25' r='6' fill='%232563eb'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -22,7 +22,7 @@
   <script src="js/app.js" defer></script>
   <script src="js/tracking.js" defer></script>
 </head>
-<body>
+<body data-role="guest">
   <!-- Inline icon sprite (kept local so icons render instantly) -->
   <svg class="icon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
     <defs>
@@ -84,6 +84,7 @@
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></symbol>
       <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
       <symbol id="i-directions" viewBox="0 0 24 24"><path d="M5 20V11a4 4 0 0 1 4-4h10"/><path d="m15 3 4 4-4 4"/></symbol>
+      <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></symbol>
       <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
       <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 5.2-8 12-8 12S4 15.2 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/></symbol>
       <symbol id="i-crosshair" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></symbol>
@@ -204,6 +205,28 @@
       <span class="spinner" aria-hidden="true"></span>
       <span>Loading map…</span>
     </div>
+
+    <!-- Guest landing -->
+    <section id="landing" class="landing" aria-labelledby="landing-title">
+      <div class="landing-card">
+        <div class="landing-brand" aria-label="Waypoint Maps">
+          <span class="landing-brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M12 21.2s6.6-5.4 6.6-10.8a6.6 6.6 0 1 0-13.2 0c0 5.4 6.6 10.8 6.6 10.8Z" fill="currentColor"/><circle cx="12" cy="10.2" r="2.5" fill="#1d55d8"/></svg>
+          </span>
+          <span class="landing-brand-name">Waypoint</span>
+        </div>
+
+        <span class="landing-eyebrow"><span class="landing-live-dot" aria-hidden="true"></span> Live bus tracking</span>
+        <h1 id="landing-title">Know where your bus is, <span class="landing-highlight">in real time.</span></h1>
+        <p class="landing-copy">Track running buses around Misamis Occidental or share your route as a driver — all in one simple live map.</p>
+
+        <a id="get-started" class="landing-cta" href="login.html">
+          <span>Get Started</span>
+          <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+        </a>
+        <p class="landing-footnote">Sign in or create an account to continue</p>
+      </div>
+    </section>
 
     <!-- Brand + search -->
     <header class="top-dock">

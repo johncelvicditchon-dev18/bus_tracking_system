@@ -197,6 +197,307 @@ a {
   transition: bottom 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
+/* --------------------------------------------------------------------------
+   Guest landing — blurred map + centered Get Started
+   -------------------------------------------------------------------------- */
+
+.landing {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 2000;
+  padding: 24px;
+  overflow-y: auto;
+  background:
+    radial-gradient(58% 58% at 16% 10%, rgba(52, 120, 255, 0.24), transparent 62%),
+    radial-gradient(48% 54% at 86% 90%, rgba(16, 185, 129, 0.16), transparent 62%),
+    linear-gradient(155deg, rgba(8, 16, 33, 0.62), rgba(15, 23, 42, 0.5));
+}
+
+body[data-role="guest"] .landing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+body[data-role="guest"] .app-shell > .map {
+  filter: blur(6px) saturate(0.96) brightness(0.94);
+  transform: scale(1.035);
+  pointer-events: none;
+}
+
+.app-shell > .map {
+  transition: filter 0.35s ease, transform 0.35s ease;
+}
+
+body[data-role="guest"] .top-dock,
+body[data-role="guest"] .basemap-switch,
+body[data-role="guest"] .map-actions,
+body[data-role="guest"] .map-hint,
+body[data-role="guest"] .directions-panel,
+body[data-role="guest"] .tracking-panel,
+body[data-role="guest"] .map-loading,
+body[data-role="guest"] .toast,
+body[data-role="guest"] .leaflet-control-container {
+  display: none !important;
+}
+
+.landing-card {
+  width: min(100%, 560px);
+  margin: auto;
+  padding: 42px 46px 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  border-radius: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.93);
+  box-shadow: 0 36px 90px rgba(2, 8, 23, 0.45), 0 6px 18px rgba(2, 8, 23, 0.2);
+  backdrop-filter: blur(22px) saturate(1.12);
+  animation: landingIn 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes landingIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.landing-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 24px;
+  user-select: none;
+}
+
+.landing-brand-mark {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  color: #ffffff;
+  background: linear-gradient(145deg, #3478ff 0%, #1b56d8 100%);
+  box-shadow: 0 8px 18px rgba(37, 99, 235, 0.32);
+}
+
+.landing-brand-mark svg {
+  width: 26px;
+  height: 26px;
+  display: block;
+}
+
+.landing-brand-name {
+  color: var(--ink);
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.landing-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(37, 99, 235, 0.12);
+  color: var(--accent-strong);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.landing-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.16);
+  animation: landingPulse 2s ease-in-out infinite;
+}
+
+@keyframes landingPulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16); }
+  50% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.08); }
+}
+
+.landing-card h1 {
+  max-width: 460px;
+  margin: 18px 0 12px;
+  color: #0b1424;
+  font-size: clamp(29px, 5vw, 40px);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+
+.landing-highlight {
+  color: #2563eb;
+  background: linear-gradient(120deg, #2563eb 0%, #0f9d76 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.landing-copy {
+  max-width: 410px;
+  margin: 0 0 28px;
+  color: #5b6b82;
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.65;
+}
+
+.landing-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 228px;
+  height: 56px;
+  padding: 0 28px;
+  border-radius: 17px;
+  color: #ffffff;
+  background: linear-gradient(145deg, #3b82f6 0%, #1d4ed8 100%);
+  box-shadow: 0 16px 30px rgba(37, 99, 235, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  text-decoration: none;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+
+.landing-cta .icon {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.4;
+  transition: transform 0.18s ease;
+}
+
+.landing-cta:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.04);
+  box-shadow: 0 20px 36px rgba(37, 99, 235, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.landing-cta:hover .icon {
+  transform: translateX(3px);
+}
+
+.landing-cta:active {
+  transform: translateY(0) scale(0.985);
+}
+
+.landing-cta:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 4px;
+}
+
+.landing-footnote {
+  margin: 16px 0 0;
+  color: #8492a6;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+@media (max-width: 560px) {
+  .landing {
+    padding: 16px;
+  }
+
+  .landing-card {
+    padding: 32px 24px 28px;
+    border-radius: 26px;
+  }
+
+  .landing-brand {
+    margin-bottom: 20px;
+  }
+
+  .landing-card h1 {
+    margin-top: 16px;
+    font-size: clamp(27px, 8vw, 34px);
+  }
+
+  .landing-copy {
+    font-size: 13.5px;
+    margin-bottom: 24px;
+  }
+
+  .landing-cta {
+    width: 100%;
+    max-width: 300px;
+  }
+}
+
+@media (max-height: 620px) {
+  .landing {
+    padding: 14px;
+  }
+
+  .landing-card {
+    padding: 24px 32px 20px;
+    border-radius: 26px;
+  }
+
+  .landing-brand {
+    margin-bottom: 14px;
+  }
+
+  .landing-brand-mark {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+  }
+
+  .landing-brand-mark svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .landing-card h1 {
+    margin: 12px 0 8px;
+    font-size: clamp(24px, 5vw, 32px);
+  }
+
+  .landing-copy {
+    margin-bottom: 18px;
+    font-size: 13.5px;
+    line-height: 1.55;
+  }
+
+  .landing-cta {
+    height: 50px;
+  }
+
+  .landing-footnote {
+    margin-top: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-card,
+  .landing-live-dot {
+    animation: none;
+  }
+
+  .app-shell > .map,
+  .landing-cta,
+  .landing-cta .icon {
+    transition: none;
+  }
+}
+
 @media (min-width: 761px) {
   body.directions-open .leaflet-bottom.leaflet-left {
     left: calc(var(--panel-width) + 24px);
