@@ -67,7 +67,7 @@
   }
 
   function validateName(value) {
-    const name = String(value || '').trim().replace(/\s+/g, ' ');
+    const name = String(value || '').trim().replace(/\s+/g, ' ').toUpperCase();
     if (name.length < 2 || name.length > 60) {
       throw makeError('Please enter your full name (2–60 characters).', 400, 'INVALID_NAME');
     }
@@ -729,7 +729,7 @@
         }
       }
 
-      const rawName = String(user.displayName || email.split('@')[0]).trim().replace(/\s+/g, ' ');
+      const rawName = (String(user.displayName || email.split('@')[0]) || '').trim().replace(/\s+/g, ' ').toUpperCase();
       const name = rawName.length >= 2 ? rawName.slice(0, 60) : (role === 'driver' ? 'Bus Driver' : 'Passenger');
       const now = fbNow();
       const profileRecord = {
