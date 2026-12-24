@@ -272,35 +272,44 @@ a {
 
 .user-location-marker {
   position: relative;
-  width: 26px;
-  height: 26px;
+  width: 34px;
+  height: 34px;
   display: grid;
   place-items: center;
 }
 
-.user-location-dot {
+.user-location-body {
   position: relative;
   z-index: 2;
-  width: 18px;
-  height: 18px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
   border-radius: 50%;
-  background: var(--accent);
+  background: linear-gradient(150deg, #3b82f6 0%, #1d4ed8 100%);
   border: 3px solid #ffffff;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.35), 0 0 0 1px rgba(37, 99, 235, 0.18);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.45), 0 0 0 1px rgba(37, 99, 235, 0.2);
+}
+
+.user-location-body .icon {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.2;
 }
 
 .user-location-pulse {
   position: absolute;
-  inset: 0;
+  inset: 2px;
   border-radius: 50%;
-  background: rgba(37, 99, 235, 0.28);
+  background: rgba(37, 99, 235, 0.3);
   animation: userPulse 2.2s ease-out infinite;
 }
 
 @keyframes userPulse {
-  0% { transform: scale(0.65); opacity: 0.9; }
-  70% { transform: scale(2.35); opacity: 0; }
-  100% { transform: scale(2.35); opacity: 0; }
+  0% { transform: scale(0.7); opacity: 0.9; }
+  70% { transform: scale(2.15); opacity: 0; }
+  100% { transform: scale(2.15); opacity: 0; }
 }
 
 /* --------------------------------------------------------------------------
@@ -2498,7 +2507,7 @@ body[data-role="driver"] .role-dot {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: rgba(15, 157, 118, 0.32);
+  background: rgba(220, 38, 38, 0.34);
   animation: busPulse 2.1s ease-out infinite;
 }
 
@@ -2509,10 +2518,10 @@ body[data-role="driver"] .role-dot {
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: linear-gradient(150deg, #1cc194 0%, #0b8a68 100%);
+  background: linear-gradient(150deg, #f05252 0%, #c81e1e 100%);
   border: 3px solid #ffffff;
   color: #ffffff;
-  box-shadow: 0 6px 14px rgba(8, 60, 48, 0.4), 0 0 0 1px rgba(15, 157, 118, 0.22);
+  box-shadow: 0 6px 14px rgba(127, 29, 29, 0.42), 0 0 0 1px rgba(220, 38, 38, 0.26);
 }
 
 .bus-marker-body .icon {

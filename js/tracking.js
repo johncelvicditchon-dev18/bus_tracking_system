@@ -1556,6 +1556,7 @@
     }
 
     startLiveUpdates();
+    if (typeof bridge.autoLocateUser === 'function') bridge.autoLocateUser();
     if (isDriver() && user.travelActive && !travel.active) resumeTravel();
 
     if (deepLink) {

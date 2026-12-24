@@ -1376,6 +1376,7 @@
     focusToken: 0,
     directionsOpen: false,
     locating: false,
+    autoLocateAttempted: false,
     topController: null,
     topResults: [],
     searchMarker: null,
@@ -1862,10 +1863,14 @@
   function createUserMarkerIcon() {
     return L.divIcon({
       className: 'waypoint-div-icon user-location-icon',
-      html: '<div class="user-location-marker"><span class="user-location-pulse"></span><span class="user-location-dot"></span></div>',
-      iconSize: [26, 26],
-      iconAnchor: [13, 13],
-      popupAnchor: [0, -15]
+      html:
+        '<div class="user-location-marker">' +
+        '<span class="user-location-pulse"></span>' +
+        '<span class="user-location-body"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-user"></use></svg></span>' +
+        '</div>',
+      iconSize: [34, 34],
+      iconAnchor: [17, 17],
+      popupAnchor: [0, -20]
     });
   }
 
@@ -2121,33 +2126,45 @@
     els.locateBtn.setAttribute('aria-label', loading ? 'Finding your location' : 'Show my current location');
   }
 
-  function locateUser() {
+  function locateUser(options) {
     if (state.locating) return;
+    const auto = Boolean(options && options.auto === true);
 
     if (!('geolocation' in navigator)) {
-      showToast('This browser does not support location detection.', 'error');
+      if (!auto) showToast('This browser does not support location detection.', 'error');
       return;
     }
 
     if (!window.isSecureContext) {
-      showToast('Location needs a secure connection. Open this page over HTTPS or localhost and try again.', 'error');
+      if (!auto) showToast('Location needs a secure connection. Open this page over HTTPS or localhost and try again.', 'error');
       return;
     }
 
     setLocatingUI(true);
     try {
-      navigator.geolocation.getCurrentPosition(handleLocationSuccess, handleLocationError, {
-        enableHighAccuracy: true,
-        timeout: 12000,
-        maximumAge: 30000
-      });
+      navigator.geolocation.getCurrentPosition(
+        (position) => handleLocationSuccess(position, { auto }),
+        (error) => handleLocationError(error, { auto }),
+        {
+          enableHighAccuracy: true,
+          timeout: 12000,
+          maximumAge: 30000
+        }
+      );
     } catch (error) {
       setLocatingUI(false);
-      showToast('Your location could not be requested. Please try again.', 'error');
+      if (!auto) showToast('Your location could not be requested. Please try again.', 'error');
     }
   }
 
-  function handleLocationSuccess(position) {
+  function autoLocateUser() {
+    if (state.autoLocateAttempted) return;
+    state.autoLocateAttempted = true;
+    locateUser({ auto: true });
+  }
+
+  function handleLocationSuccess(position, options) {
+    const auto = Boolean(options && options.auto === true);
     setLocatingUI(false);
     const coords = (position && position.coords) || {};
     const lat = Number(coords.latitude);
@@ -2155,7 +2172,7 @@
     const accuracy = Number(coords.accuracy);
 
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
-      showToast('Your browser returned an invalid location. Please try again.', 'error');
+      if (!auto) showToast('Your browser returned an invalid location. Please try again.', 'error');
       return;
     }
 
@@ -2205,12 +2222,13 @@
     if (Number.isFinite(accuracy) && accuracy > 200) {
       const readable = accuracy >= 1000 ? `${(accuracy / 1000).toFixed(1)} km` : `${Math.round(accuracy)} m`;
       showToast(`Location found, but accuracy is low (about ±${readable}). Move to an open area for a better fix.`, 'info');
-    } else {
+    } else if (!auto) {
       showToast('Centered on your current location.', 'success');
     }
   }
 
-  function handleLocationError(error) {
+  function handleLocationError(error, options) {
+    const auto = Boolean(options && options.auto === true);
     setLocatingUI(false);
     const code = error && typeof error.code === 'number' ? error.code : -1;
     let message = 'Your location could not be determined right now. Please try again.';
@@ -2220,6 +2238,14 @@
       message = 'Your location could not be determined. Check that location services are turned on and try again.';
     } else if (code === 3) {
       message = 'The location request timed out. Please try again.';
+    }
+    if (auto) {
+      const info =
+        code === 1
+          ? 'Allow location access for this site to center the map on you. Tap the locate button anytime to try again.'
+          : 'Your location could not be determined right now. Tap the locate button to try again.';
+      showToast(info, 'info');
+      return;
     }
     showToast(message, 'error');
   }
@@ -3262,6 +3288,7 @@
     map,
     L,
     layers,
+    autoLocateUser,
     openDirections,
     closeDirections,
     showToast,
