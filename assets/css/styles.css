@@ -3994,6 +3994,7 @@ body[data-role="driver"] .role-dot {
 }
 
 .plate-input-shell {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -4066,6 +4067,94 @@ body[data-role="driver"] .role-dot {
 .has-error .plate-input-shell {
   border-color: #e5484d;
   background: #fffafa;
+}
+
+/* Inline saving / saved feedback shown inside the name and plate inputs */
+.plate-input-shell.is-saving {
+  background: #ffffff;
+  border-color: #9db9f5;
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.08);
+}
+
+.plate-input-shell.is-saved {
+  background: #f7fefa;
+  border-color: #86d9b8;
+}
+
+.plate-input-shell.is-saving input:disabled {
+  color: var(--ink);
+  -webkit-text-fill-color: var(--ink);
+  opacity: 1;
+}
+
+.plate-input-shell.is-saving input,
+.plate-input-shell.is-saved input {
+  padding-right: 86px;
+}
+
+.input-save-label {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #eef4ff;
+  border: 1px solid #d3e2fb;
+  color: var(--accent-strong);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: saveLabelIn 0.16s ease-out;
+}
+
+.input-save-label[hidden] {
+  display: none;
+}
+
+.input-save-label[data-state="saved"] {
+  background: #e9faf2;
+  border-color: #b4ead2;
+  color: #047857;
+}
+
+.input-save-label .input-save-spinner {
+  display: none;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.6px solid rgba(37, 99, 235, 0.22);
+  border-top-color: var(--accent);
+  animation: spin 0.7s linear infinite;
+}
+
+.input-save-label[data-state="saving"] .input-save-spinner {
+  display: inline-block;
+}
+
+.input-save-label .input-save-check {
+  display: none;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  stroke-width: 2.6;
+}
+
+.input-save-label[data-state="saved"] .input-save-check {
+  display: inline-block;
+}
+
+@keyframes saveLabelIn {
+  from { opacity: 0; transform: translate(4px, -50%) scale(0.96); }
+  to { opacity: 1; transform: translate(0, -50%) scale(1); }
 }
 
 .field-hint {

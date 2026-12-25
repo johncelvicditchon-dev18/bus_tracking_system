@@ -554,6 +554,11 @@
                 <div class="plate-input-shell name-input-shell">
                   <svg class="icon" aria-hidden="true"><use href="#i-user"></use></svg>
                   <input id="name-input" name="name" type="text" autocomplete="name" autocapitalize="characters" spellcheck="false" maxlength="60" placeholder="e.g. JUAN DELA CRUZ" enterkeyhint="done" aria-describedby="name-error">
+                  <span id="name-save-status" class="input-save-label" data-state="idle" role="status" hidden>
+                    <span class="input-save-spinner" aria-hidden="true"></span>
+                    <svg class="icon input-save-check" aria-hidden="true"><use href="#i-check"></use></svg>
+                    <span id="name-save-status-text"></span>
+                  </span>
                 </div>
                 <button type="submit" id="name-save" class="btn btn--secondary">Save</button>
               </div>
@@ -568,6 +573,11 @@
                 <div class="plate-input-shell">
                   <svg class="icon" aria-hidden="true"><use href="#i-bus"></use></svg>
                   <input id="plate-input" name="plate" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="15" placeholder="e.g. 11210645" enterkeyhint="done" aria-describedby="plate-error">
+                  <span id="plate-save-status" class="input-save-label" data-state="idle" role="status" hidden>
+                    <span class="input-save-spinner" aria-hidden="true"></span>
+                    <svg class="icon input-save-check" aria-hidden="true"><use href="#i-check"></use></svg>
+                    <span id="plate-save-status-text"></span>
+                  </span>
                 </div>
                 <button type="submit" id="plate-save" class="btn btn--secondary">Save</button>
               </div>

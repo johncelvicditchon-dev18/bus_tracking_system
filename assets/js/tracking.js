@@ -58,12 +58,18 @@
     nameForm: $('#name-form'),
     nameCard: $('#name-form'),
     nameInput: $('#name-input'),
+    nameInputShell: $('#name-input') ? $('#name-input').closest('.plate-input-shell') : null,
+    nameSaveStatus: $('#name-save-status'),
+    nameSaveStatusText: $('#name-save-status-text'),
     nameSave: $('#name-save'),
     nameError: $('#name-error'),
     plateForm: $('#plate-form'),
     plateCard: $('#plate-form'),
     plateRow: $('#plate-form .plate-row'),
     plateInput: $('#plate-input'),
+    plateInputShell: $('#plate-input') ? $('#plate-input').closest('.plate-input-shell') : null,
+    plateSaveStatus: $('#plate-save-status'),
+    plateSaveStatusText: $('#plate-save-status-text'),
     plateSave: $('#plate-save'),
     plateError: $('#plate-error'),
     travelStatus: $('#travel-status'),
@@ -101,7 +107,8 @@
     lastRefreshAt: 0,
     nameSaving: false,
     plateSaving: false,
-    plateSaveTimer: null
+    nameStatusTimer: null,
+    plateStatusTimer: null
   };
 
   const travel = {
@@ -1261,14 +1268,42 @@
     setNameError('');
   }
 
+  function setSaveStatus(kind, status) {
+    const isName = kind === 'name';
+    const shell = isName ? els.nameInputShell : els.plateInputShell;
+    const label = isName ? els.nameSaveStatus : els.plateSaveStatus;
+    const text = isName ? els.nameSaveStatusText : els.plateSaveStatusText;
+    const timerKey = isName ? 'nameStatusTimer' : 'plateStatusTimer';
+    if (state[timerKey]) {
+      window.clearTimeout(state[timerKey]);
+      state[timerKey] = null;
+    }
+    const next = status === 'saving' || status === 'saved' ? status : '';
+    if (shell) {
+      shell.classList.toggle('is-saving', next === 'saving');
+      shell.classList.toggle('is-saved', next === 'saved');
+    }
+    if (label) {
+      label.dataset.state = next || 'idle';
+      label.hidden = !next;
+    }
+    if (text) {
+      text.textContent = next === 'saving' ? 'Saving…' : next === 'saved' ? 'Saved' : '';
+    }
+    if (next === 'saved') {
+      state[timerKey] = window.setTimeout(() => {
+        state[timerKey] = null;
+        setSaveStatus(kind, '');
+      }, 1600);
+    }
+  }
+
   function updateNameControls() {
     if (!els.nameInput || !els.nameSave) return;
     const current = normalizeName(els.nameInput.value);
     const saved = (state.user && state.user.name) || '';
     els.nameInput.disabled = state.nameSaving;
     els.nameSave.disabled = state.nameSaving || !current || current === saved;
-    els.nameSave.classList.toggle('is-loading', state.nameSaving);
-    els.nameSave.textContent = state.nameSaving ? 'Saving…' : 'Save';
     els.nameSave.setAttribute('aria-busy', state.nameSaving ? 'true' : 'false');
   }
 
@@ -1293,8 +1328,6 @@
     els.plateInput.disabled = locked;
     if (els.plateRow) els.plateRow.classList.toggle('is-locked', locked);
     els.plateSave.disabled = locked || state.plateSaving || !current || current === saved;
-    els.plateSave.classList.toggle('is-loading', state.plateSaving);
-    els.plateSave.textContent = state.plateSaving ? 'Saving…' : 'Save';
     els.plateSave.setAttribute('aria-busy', state.plateSaving ? 'true' : 'false');
   }
 
@@ -1406,25 +1439,29 @@
     if (state.user.name === name) {
       hideNameError();
       els.nameInput.value = name;
-      showToast('That full name is already saved.', 'info');
       return;
     }
 
     hideNameError();
     state.nameSaving = true;
     els.nameInput.value = name;
+    setSaveStatus('name', 'saving');
     updateNameControls();
     let failed = false;
     try {
       const updated = await Backend.setName(name);
-      if (!state.user) return;
+      if (!state.user) {
+        setSaveStatus('name', '');
+        return;
+      }
       state.user = updated || { ...state.user, name };
       applyUser(state.user);
       els.nameInput.value = state.user.name || name;
-      showToast(`Full name saved: ${state.user.name || name}.`, 'success');
+      setSaveStatus('name', 'saved');
       refreshBuses();
     } catch (error) {
       failed = true;
+      setSaveStatus('name', '');
       setNameError((error && error.message) || 'Could not update your full name. Please try again.');
     } finally {
       state.nameSaving = false;
@@ -1452,21 +1489,26 @@
     }
     if (state.user.busPlateNumber === plate) {
       hidePlateError();
-      showToast(`Bus Plate ID Number ${plate} is already saved.`, 'info');
+      els.plateInput.value = plate;
       return;
     }
 
     hidePlateError();
     state.plateSaving = true;
+    setSaveStatus('plate', 'saving');
     updatePlateControls();
     try {
       const updated = await Backend.setBusPlate(plate);
-      if (!state.user) return;
+      if (!state.user) {
+        setSaveStatus('plate', '');
+        return;
+      }
       state.user = updated || { ...state.user, busPlateNumber: plate };
       els.plateInput.value = state.user.busPlateNumber || plate;
-      showToast(`Bus Plate ID Number saved: ${state.user.busPlateNumber || plate}.`, 'success');
+      setSaveStatus('plate', 'saved');
       refreshBuses();
     } catch (error) {
+      setSaveStatus('plate', '');
       setPlateError((error && error.message) || 'Could not save the Bus Plate ID Number. Please try again.');
     } finally {
       state.plateSaving = false;
@@ -1552,6 +1594,7 @@
   if (els.nameInput) {
     els.nameInput.addEventListener('input', () => {
       hideNameError();
+      setSaveStatus('name', '');
       updateNameControls();
     });
     els.nameInput.addEventListener('blur', () => {
@@ -1564,6 +1607,7 @@
   if (els.plateInput) {
     els.plateInput.addEventListener('input', () => {
       hidePlateError();
+      setSaveStatus('plate', '');
       updatePlateControls();
     });
   }
