@@ -2939,10 +2939,6 @@ body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
   border-radius: 12px;
   background: linear-gradient(145deg, #3478ff 0%, #1b56d8 100%);
   color: #ffffff;
-  font-size: 12.5px;
-  font-weight: 800;
-  letter-spacing: 0.01em;
-  line-height: 1;
   box-shadow: 0 5px 12px rgba(37, 99, 235, 0.3);
 }
 
@@ -2957,9 +2953,10 @@ body[data-role="driver"] .account-avatar {
   box-shadow: none;
 }
 
-.account-avatar--guest .icon {
+.account-avatar .icon {
   width: 19px;
   height: 19px;
+  stroke-width: 2.1;
 }
 
 .account-chip-text {
@@ -3771,10 +3768,13 @@ body[data-role="driver"] .role-dot {
   background: linear-gradient(145deg, #fbbf24 0%, #f59e0b 48%, #d97706 100%);
   border: 1.5px solid rgba(255, 255, 255, 0.34);
   color: #ffffff;
-  font-size: 15px;
-  font-weight: 800;
-  letter-spacing: 0.01em;
   box-shadow: 0 8px 18px rgba(180, 83, 9, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.36);
+}
+
+.driver-avatar .icon {
+  width: 23px;
+  height: 23px;
+  stroke-width: 2.1;
 }
 
 .driver-hero-text {
@@ -4526,7 +4526,7 @@ body[data-role="driver"] .role-dot {
     border-radius: 11px;
   }
 
-  .account-avatar--guest .icon {
+  .account-avatar .icon {
     width: 18px;
     height: 18px;
   }

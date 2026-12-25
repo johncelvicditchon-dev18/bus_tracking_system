@@ -28,7 +28,6 @@
   const els = {
     accountSignin: $('#account-signin'),
     accountChip: $('#account-chip'),
-    accountAvatar: $('#account-avatar'),
     accountName: $('#account-name'),
     accountRoleLabel: $('#account-role-label'),
     busesBtn: $('#buses-btn'),
@@ -50,7 +49,6 @@
     driverDirectory: $('#driver-directory'),
     driversList: $('#drivers-list'),
     driversCount: $('#drivers-count'),
-    driverAvatar: $('#driver-avatar'),
     driverName: $('#driver-name'),
     driverEmail: $('#driver-email'),
     nameForm: $('#name-form'),
@@ -161,13 +159,6 @@
 
   function normalizeName(value) {
     return String(value || '').trim().replace(/\s+/g, ' ').toUpperCase();
-  }
-
-  function initialsOf(name, email) {
-    const source = String(name || email || 'Waypoint').trim();
-    const parts = source.split(/[\s._-]+/).filter(Boolean);
-    const letters = parts.slice(0, 2).map((part) => part[0]).join('');
-    return (letters || 'W').toUpperCase();
   }
 
   function roleLabel(role) {
@@ -308,7 +299,6 @@
       return;
     }
 
-    els.accountAvatar.textContent = initialsOf(state.user.name, state.user.email);
     els.accountName.textContent = state.user.name || state.user.email;
     els.accountRoleLabel.textContent = roleLabel(state.user.role);
     els.accountChip.title = isDriver() ? 'Open driver dashboard' : 'Open live buses';
@@ -1333,7 +1323,6 @@
     if (!isDriver()) return;
     const user = state.user;
 
-    els.driverAvatar.textContent = initialsOf(user.name, user.email);
     els.driverName.textContent = user.name || user.email;
     els.driverEmail.textContent = user.email;
 
