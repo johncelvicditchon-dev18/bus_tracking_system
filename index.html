@@ -479,50 +479,44 @@
           </div>
         </section>
 
-        <section id="driver-view" class="tracking-view" aria-label="Driver dashboard" hidden>
-          <div class="driver-identity">
-            <span id="driver-avatar" class="driver-avatar" aria-hidden="true">D</span>
-            <div class="driver-identity-text">
-              <strong id="driver-name">Driver</strong>
-              <span id="driver-email">driver@gmail.com</span>
+        <section id="driver-view" class="tracking-view driver-view" aria-label="Driver dashboard" hidden>
+          <div class="driver-hero">
+            <div class="driver-hero-head">
+              <span id="driver-avatar" class="driver-avatar" aria-hidden="true">D</span>
+              <div class="driver-hero-text">
+                <span class="driver-hero-eyebrow">Driver account</span>
+                <strong id="driver-name">Driver</strong>
+                <span id="driver-email" class="driver-hero-email">driver@gmail.com</span>
+              </div>
             </div>
-            <span class="role-badge role-badge--driver">Bus driver</span>
+            <div class="driver-hero-foot">
+              <span id="driver-hero-status" class="driver-hero-status" data-state="off">
+                <span class="driver-hero-status-dot" aria-hidden="true"></span>
+                <span id="driver-hero-status-label">OFF TRAVEL</span>
+              </span>
+              <span class="role-badge role-badge--driver">
+                <svg class="icon" aria-hidden="true"><use href="#i-driver"></use></svg>
+                Bus driver
+              </span>
+            </div>
           </div>
-
-          <form id="plate-form" class="driver-card" novalidate>
-            <div class="driver-card-head">
-              <span class="step-index" aria-hidden="true">1</span>
-              <div>
-                <h3>Plate Number</h3>
-                <p>Linked to your driver account and shown to passengers next to your bus on the map.</p>
-              </div>
-            </div>
-            <div class="plate-row">
-              <div class="plate-input-shell">
-                <svg class="icon" aria-hidden="true"><use href="#i-bus"></use></svg>
-                <label class="sr-only" for="plate-input">Plate Number</label>
-                <input id="plate-input" name="plate" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="15" placeholder="e.g. 12321" aria-describedby="plate-hint plate-error">
-              </div>
-              <button type="submit" id="plate-save" class="btn btn--secondary">Save</button>
-            </div>
-            <p id="plate-hint" class="field-hint">Example Plate Number: 12321. 4–15 letters, numbers, spaces or hyphens. You can change it while travel is off.</p>
-            <p id="plate-error" class="inline-error" role="alert" hidden></p>
-          </form>
 
           <div class="driver-card driver-card--travel">
             <div class="driver-card-head">
-              <span class="step-index" aria-hidden="true">2</span>
+              <span class="driver-card-icon" aria-hidden="true">
+                <svg class="icon"><use href="#i-navigation"></use></svg>
+              </span>
               <div>
                 <h3>Travel status</h3>
-                <p>Switch ON TRAVEL to share your bus and GPS with passengers in real time.</p>
+                <p>Share your bus and live GPS with passengers.</p>
               </div>
             </div>
 
             <div id="travel-status" class="travel-status" data-state="idle" role="status">
               <span class="travel-status-dot" aria-hidden="true"></span>
               <div>
-                <strong id="travel-status-title">Not sharing</strong>
-                <p id="travel-status-text">Save your plate number, then start travel when you begin your route.</p>
+                <strong id="travel-status-title">OFF TRAVEL</strong>
+                <p id="travel-status-text">Save your Bus Plate ID Number, then switch ON TRAVEL when you begin your route.</p>
               </div>
             </div>
 
@@ -541,6 +535,46 @@
               </span>
               <span class="travel-switch-track" aria-hidden="true"><span class="travel-switch-thumb"></span></span>
             </button>
+          </div>
+
+          <div class="driver-card driver-card--profile">
+            <div class="driver-card-head">
+              <span class="driver-card-icon" aria-hidden="true">
+                <svg class="icon"><use href="#i-driver"></use></svg>
+              </span>
+              <div>
+                <h3>Driver profile</h3>
+                <p>Your name and plate number appear to passengers while ON TRAVEL.</p>
+              </div>
+            </div>
+
+            <form id="name-form" class="profile-form" novalidate>
+              <label class="profile-field-label" for="name-input">Full name</label>
+              <div class="name-row">
+                <div class="plate-input-shell name-input-shell">
+                  <svg class="icon" aria-hidden="true"><use href="#i-user"></use></svg>
+                  <input id="name-input" name="name" type="text" autocomplete="name" autocapitalize="characters" spellcheck="false" maxlength="60" placeholder="e.g. JUAN DELA CRUZ" enterkeyhint="done" aria-describedby="name-hint name-error">
+                </div>
+                <button type="submit" id="name-save" class="btn btn--secondary">Save</button>
+              </div>
+              <p id="name-hint" class="field-hint">2–60 characters. Updates your live bus name instantly.</p>
+              <p id="name-error" class="inline-error" role="alert" hidden></p>
+            </form>
+
+            <div class="profile-divider" aria-hidden="true"></div>
+
+            <form id="plate-form" class="profile-form" novalidate>
+              <label class="profile-field-label" for="plate-input">Plate Number</label>
+              <div class="plate-row">
+                <div class="plate-input-shell">
+                  <svg class="icon" aria-hidden="true"><use href="#i-bus"></use></svg>
+                  <input id="plate-input" name="plate" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="15" placeholder="e.g. 11210645" enterkeyhint="done" aria-describedby="plate-hint plate-error">
+                </div>
+                <button type="submit" id="plate-save" class="btn btn--secondary">Save</button>
+              </div>
+              <p id="plate-hint" class="field-hint">4–15 letters, numbers, spaces or hyphens. Locked while ON TRAVEL.</p>
+              <p id="plate-error" class="inline-error" role="alert" hidden></p>
+            </form>
           </div>
 
           <p class="tracking-note">

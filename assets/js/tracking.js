@@ -53,9 +53,16 @@
     driverAvatar: $('#driver-avatar'),
     driverName: $('#driver-name'),
     driverEmail: $('#driver-email'),
+    heroStatus: $('#driver-hero-status'),
+    heroStatusLabel: $('#driver-hero-status-label'),
+    nameForm: $('#name-form'),
+    nameCard: $('#name-form'),
+    nameInput: $('#name-input'),
+    nameSave: $('#name-save'),
+    nameError: $('#name-error'),
     plateForm: $('#plate-form'),
-    plateCard: $('#plate-form') ? $('#plate-form').closest('.driver-card') : null,
-    plateRow: $('.plate-row'),
+    plateCard: $('#plate-form'),
+    plateRow: $('#plate-form .plate-row'),
     plateInput: $('#plate-input'),
     plateSave: $('#plate-save'),
     plateError: $('#plate-error'),
@@ -92,6 +99,7 @@
     refreshing: false,
     refreshFailed: false,
     lastRefreshAt: 0,
+    nameSaving: false,
     plateSaving: false,
     plateSaveTimer: null
   };
@@ -144,6 +152,10 @@
 
   function normalizePlate(value) {
     return String(value || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  }
+
+  function normalizeName(value) {
+    return String(value || '').trim().replace(/\s+/g, ' ').toUpperCase();
   }
 
   function initialsOf(name, email) {
@@ -1233,8 +1245,32 @@
   }
 
   /* ------------------------------------------------------------------------
-     Driver dashboard: plate + status rendering
+     Driver dashboard: profile (name, plate) + travel status rendering
      ------------------------------------------------------------------------ */
+
+  function setNameError(message) {
+    if (!els.nameError) return;
+    const hasError = Boolean(message);
+    els.nameError.textContent = message || '';
+    els.nameError.hidden = !hasError;
+    if (els.nameCard) els.nameCard.classList.toggle('has-error', hasError);
+    if (els.nameInput) els.nameInput.setAttribute('aria-invalid', hasError ? 'true' : 'false');
+  }
+
+  function hideNameError() {
+    setNameError('');
+  }
+
+  function updateNameControls() {
+    if (!els.nameInput || !els.nameSave) return;
+    const current = normalizeName(els.nameInput.value);
+    const saved = (state.user && state.user.name) || '';
+    els.nameInput.disabled = state.nameSaving;
+    els.nameSave.disabled = state.nameSaving || !current || current === saved;
+    els.nameSave.classList.toggle('is-loading', state.nameSaving);
+    els.nameSave.textContent = state.nameSaving ? 'Saving…' : 'Save';
+    els.nameSave.setAttribute('aria-busy', state.nameSaving ? 'true' : 'false');
+  }
 
   function setPlateError(message) {
     if (!els.plateError) return;
@@ -1270,6 +1306,11 @@
     els.driverName.textContent = user.name || user.email;
     els.driverEmail.textContent = user.email;
 
+    if (els.nameInput && document.activeElement !== els.nameInput) {
+      els.nameInput.value = user.name || '';
+    }
+    updateNameControls();
+
     if (els.plateInput && document.activeElement !== els.plateInput) {
       els.plateInput.value = user.busPlateNumber || '';
     }
@@ -1277,31 +1318,42 @@
 
     let stateName = 'idle';
     let title = 'OFF TRAVEL';
-    let text = 'Save your Bus Plate ID Number above, then switch ON TRAVEL when you begin your route.';
+    let text = 'Save your Bus Plate ID Number, then switch ON TRAVEL when you begin your route.';
+    let heroState = 'off';
+    let heroLabel = 'OFF TRAVEL';
 
     if (travel.starting) {
       stateName = 'starting';
       title = 'Switching ON TRAVEL…';
       text = 'Requesting your device location. Allow the browser prompt if it appears.';
+      heroState = 'starting';
+      heroLabel = 'STARTING…';
     } else if (travel.active) {
       stateName = 'live';
       title = 'ON TRAVEL';
-      text = travel.error || `Passengers see Bus ${user.busPlateNumber || ''} as ON TRAVEL on the map. Sharing GPS from this device.`;
+      text = travel.error || `Passengers see Bus ${user.busPlateNumber || ''} as ON TRAVEL on the map. Sharing live GPS.`;
+      heroState = 'live';
+      heroLabel = 'ON TRAVEL';
     } else if (travel.ending) {
       stateName = 'starting';
       title = 'Switching OFF TRAVEL…';
       text = 'Updating your status for passengers.';
+      heroState = 'starting';
+      heroLabel = 'STOPPING…';
     } else if (travel.error) {
       stateName = 'error';
       title = 'Sharing stopped';
       text = travel.error;
+      heroState = 'error';
     } else if (user.busPlateNumber) {
-      text = `You are OFF TRAVEL. Switch ON TRAVEL when you begin your route and passengers will see Bus ${user.busPlateNumber} live.`;
+      text = `Switch ON TRAVEL to show Bus ${user.busPlateNumber} live on the passenger map.`;
     }
 
     els.travelStatus.dataset.state = stateName;
     els.travelTitle.textContent = title;
     els.travelText.textContent = text;
+    if (els.heroStatus) els.heroStatus.dataset.state = heroState;
+    if (els.heroStatusLabel) els.heroStatusLabel.textContent = heroLabel;
 
     const showFacts = travel.active && Boolean(travel.lastFix);
     els.travelFacts.hidden = !showFacts;
@@ -1340,6 +1392,49 @@
               : 'Toggle on when you start your route';
     }
     button.title = !travel.active && !user.busPlateNumber ? 'Save your Bus Plate ID Number first' : '';
+  }
+
+  async function handleNameSubmit(event) {
+    event.preventDefault();
+    if (!isDriver() || state.nameSaving) return;
+    const name = normalizeName(els.nameInput.value);
+    if (name.length < 2 || name.length > 60) {
+      setNameError('Enter your full name (2–60 characters).');
+      els.nameInput.focus();
+      return;
+    }
+    if (state.user.name === name) {
+      hideNameError();
+      els.nameInput.value = name;
+      showToast('That full name is already saved.', 'info');
+      return;
+    }
+
+    hideNameError();
+    state.nameSaving = true;
+    els.nameInput.value = name;
+    updateNameControls();
+    let failed = false;
+    try {
+      const updated = await Backend.setName(name);
+      if (!state.user) return;
+      state.user = updated || { ...state.user, name };
+      applyUser(state.user);
+      els.nameInput.value = state.user.name || name;
+      showToast(`Full name saved: ${state.user.name || name}.`, 'success');
+      refreshBuses();
+    } catch (error) {
+      failed = true;
+      setNameError((error && error.message) || 'Could not update your full name. Please try again.');
+    } finally {
+      state.nameSaving = false;
+      if (state.user) {
+        updateNameControls();
+        // Keep the typed value on screen so the driver can retry.
+        if (failed && els.nameInput) els.nameInput.focus();
+        renderDriverView();
+      }
+    }
   }
 
   async function handlePlateSubmit(event) {
@@ -1453,6 +1548,18 @@
   if (els.driversList) els.driversList.addEventListener('click', handleDriverListClick);
   els.signOutBtn.addEventListener('click', signOut);
 
+  if (els.nameForm) els.nameForm.addEventListener('submit', handleNameSubmit);
+  if (els.nameInput) {
+    els.nameInput.addEventListener('input', () => {
+      hideNameError();
+      updateNameControls();
+    });
+    els.nameInput.addEventListener('blur', () => {
+      const normalized = normalizeName(els.nameInput.value);
+      if (els.nameInput.value !== normalized) els.nameInput.value = normalized;
+      updateNameControls();
+    });
+  }
   if (els.plateForm) els.plateForm.addEventListener('submit', handlePlateSubmit);
   if (els.plateInput) {
     els.plateInput.addEventListener('input', () => {

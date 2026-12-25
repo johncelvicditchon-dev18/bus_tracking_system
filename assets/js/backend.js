@@ -894,6 +894,47 @@
       return { ...profile, busPlateNumber: plate };
     },
 
+    async setName(name) {
+      const instance = await loadFirebase();
+      const user = requireFirebaseUser(instance);
+      let profile;
+      try {
+        profile = await ensureProfile(instance, user);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      const nextName = validateName(name);
+      const now = fbNow();
+      try {
+        await instance.fsMod.setDoc(firestoreDoc(instance, 'users', user.uid), {
+          name: nextName,
+          updatedAt: now
+        }, { merge: true });
+        if (profile.role === 'driver') {
+          await Promise.all([
+            instance.fsMod.setDoc(firestoreDoc(instance, 'drivers', user.uid), {
+              driverName: nextName,
+              updatedAt: now
+            }, { merge: true }),
+            instance.dbMod.update(instance.dbMod.ref(instance.db, `liveDrivers/${user.uid}`), {
+              driverName: nextName,
+              updatedAt: now
+            }).catch(() => {
+              // No live record yet; the next travel start writes the new name.
+            })
+          ]);
+        }
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      try {
+        await instance.authMod.updateProfile(user, { displayName: nextName });
+      } catch (profileError) {
+        // Display name is optional; users/{uid} is the source of truth.
+      }
+      return { ...profile, name: nextName };
+    },
+
     async setTravel(active, location) {
       const instance = await loadFirebase();
       const user = requireFirebaseUser(instance);
@@ -1195,6 +1236,10 @@
     },
     async setBusPlate(plateNumber) {
       const data = await request('/driver/bus', { method: 'POST', body: { plateNumber } });
+      return data.user;
+    },
+    async setName(name) {
+      const data = await request('/profile', { method: 'POST', body: { name } });
       return data.user;
     },
     async setTravel(active, location) {
@@ -1573,6 +1618,25 @@
       notifyLocal();
       return publicUser(stored);
     },
+    async setName(name) {
+      const user = currentLocalUser();
+      if (!user) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
+      const nextName = validateName(name);
+      const users = readUsers();
+      const stored = users.find((item) => item.id === user.id);
+      if (!stored) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
+      stored.name = nextName;
+      stored.updatedAt = Date.now();
+      writeUsers(users);
+      const buses = localBusesFresh();
+      if (buses[stored.id]) {
+        buses[stored.id].driverName = nextName;
+        saveLocalBuses(buses);
+      } else {
+        notifyLocal();
+      }
+      return publicUser(stored);
+    },
     async setTravel(active, location) {
       const user = currentLocalUser();
       if (!user) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
@@ -1717,6 +1781,7 @@
     signInWithGoogle: (...args) => active().signInWithGoogle(...args),
     logout: (...args) => active().logout(...args),
     setBusPlate: (...args) => active().setBusPlate(...args),
+    setName: (...args) => active().setName(...args),
     setTravel: (...args) => active().setTravel(...args),
     sendLocation: (...args) => active().sendLocation(...args),
     getBuses: (...args) => active().getBuses(...args),

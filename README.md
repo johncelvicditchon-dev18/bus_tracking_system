@@ -154,6 +154,7 @@ All endpoints are JSON under `/api`; driver endpoints require a signed-in driver
 | `POST /api/auth/login` | `{ email, password }` → session cookie. |
 | `POST /api/auth/logout` | Ends the session (and stops any active travel). |
 | `GET /api/auth/me` | Current user, or `401`. |
+| `POST /api/profile` | `{ name }` → updates the signed-in user's full name (and live driver name while traveling). |
 | `POST /api/driver/bus` | `{ plateNumber }` → sets/changes the driver's bus plate. Blocked while travel is active. |
 | `POST /api/driver/travel` | `{ active: true, lat, lng, accuracy?, speed?, heading? }` starts travel; `{ active: false }` ends it. |
 | `POST /api/driver/location` | `{ lat, lng, accuracy?, speed?, heading? }` → updates the live position while traveling. |

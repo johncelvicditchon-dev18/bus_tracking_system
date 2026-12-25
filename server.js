@@ -105,7 +105,7 @@ function normalizePlate(value) {
 }
 
 function validateName(value) {
-  const name = String(value || '').trim().replace(/\s+/g, ' ');
+  const name = String(value || '').trim().replace(/\s+/g, ' ').toUpperCase();
   if (name.length < 2 || name.length > 60) {
     throw new HttpError(400, 'Please enter your full name (2–60 characters).', 'INVALID_NAME');
   }
@@ -472,6 +472,25 @@ async function handleApi(req, res, pathname) {
 
   if (method === 'GET' && pathname === '/api/auth/me') {
     const user = requireUser(req);
+    return sendJson(res, 200, { user: publicUser(user) });
+  }
+
+  if (method === 'POST' && pathname === '/api/profile') {
+    const user = requireUser(req);
+    const body = await readJsonBody(req);
+    const name = validateName(body.name);
+    user.name = name;
+    user.updatedAt = Date.now();
+    let liveBusChanged = false;
+    if (user.role === 'driver') {
+      const bus = db.buses[user.id];
+      if (bus) {
+        bus.driverName = name;
+        if (bus.active) liveBusChanged = true;
+      }
+    }
+    saveDb();
+    if (liveBusChanged) broadcastBuses();
     return sendJson(res, 200, { user: publicUser(user) });
   }
 
