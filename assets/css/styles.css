@@ -3049,7 +3049,7 @@ body[data-role="driver"] .role-dot {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: 170px;
+  max-width: 195px;
   padding: 6px 11px 6px 9px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.98);
@@ -3093,6 +3093,17 @@ body[data-role="driver"] .role-dot {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Live distance chip inside the bus pin label (passenger view only). */
+.bus-marker-distance {
+  flex: none;
+  padding-left: 7px;
+  margin-left: -1px;
+  border-left: 1px solid rgba(15, 23, 42, 0.14);
+  color: var(--accent-strong);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* Driver-only OFF TRAVEL location marker: same pin and bus artwork as a live

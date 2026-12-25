@@ -510,9 +510,10 @@
     }
     if (isPassenger()) {
       // Distances and travel states shift as buses move: refresh the board
-      // order and the summary on every clock tick.
+      // order, the summary and the pin chips on every clock tick.
       renderBusList();
       updatePassengerSummary();
+      updateBusMarkerDistances();
     }
   }
 
@@ -531,6 +532,7 @@
         '<span class="bus-marker-label">' +
         '<span class="bus-marker-live-dot" aria-hidden="true"></span>' +
         `<span class="bus-marker-plate">${plate}</span>` +
+        '<span class="bus-marker-distance" hidden></span>' +
         '</span>' +
         '<span class="bus-marker-pulse" aria-hidden="true"></span>' +
         '<span class="bus-marker-pulse bus-marker-pulse--late" aria-hidden="true"></span>' +
@@ -690,6 +692,27 @@
       if (seen.has(id)) return;
       layers.buses.removeLayer(entry.marker);
       state.busMarkers.delete(id);
+    });
+
+    updateBusMarkerDistances();
+  }
+
+  // Live "distance from you" chip inside each bus pin label (passenger view
+  // only). Updates in place so the marker is never torn down.
+  function updateBusMarkerDistances() {
+    if (!isPassenger()) return;
+    state.busMarkers.forEach((entry, id) => {
+      const element = entry.marker.getElement();
+      const distanceEl = element ? element.querySelector('.bus-marker-distance') : null;
+      if (!distanceEl) return;
+      const bus = state.buses.find((candidate) => String(candidate.id) === String(id));
+      const text = formatBusDistance(bus ? passengerBusDistance(bus) : null);
+      if (text) {
+        distanceEl.textContent = text;
+        distanceEl.hidden = false;
+      } else {
+        distanceEl.hidden = true;
+      }
     });
   }
 
@@ -1004,6 +1027,8 @@
       updatedAt: Date.now()
     };
     state.passengerLocationError = null;
+    // Refresh the live distance chips on the map pins right away too.
+    updateBusMarkerDistances();
     if (firstFix) {
       // Distances just became available: show them right away instead of
       // waiting for the next clock tick.
@@ -1024,6 +1049,7 @@
       // Without a live position the distances are no longer meaningful.
       renderBusList();
       updatePassengerSummary();
+      updateBusMarkerDistances();
       return;
     }
     // Timeouts or temporarily unavailable GPS: the watch keeps retrying, and
