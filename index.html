@@ -484,20 +484,9 @@
             <div class="driver-hero-head">
               <span id="driver-avatar" class="driver-avatar" aria-hidden="true">D</span>
               <div class="driver-hero-text">
-                <span class="driver-hero-eyebrow">Driver account</span>
                 <strong id="driver-name">Driver</strong>
                 <span id="driver-email" class="driver-hero-email">driver@gmail.com</span>
               </div>
-            </div>
-            <div class="driver-hero-foot">
-              <span id="driver-hero-status" class="driver-hero-status" data-state="off">
-                <span class="driver-hero-status-dot" aria-hidden="true"></span>
-                <span id="driver-hero-status-label">OFF TRAVEL</span>
-              </span>
-              <span class="role-badge role-badge--driver">
-                <svg class="icon" aria-hidden="true"><use href="#i-driver"></use></svg>
-                Bus driver
-              </span>
             </div>
           </div>
 
@@ -506,17 +495,16 @@
               <span class="driver-card-icon" aria-hidden="true">
                 <svg class="icon"><use href="#i-navigation"></use></svg>
               </span>
-              <div>
-                <h3>Travel status</h3>
-                <p>Share your bus and live GPS with passengers.</p>
+              <div class="driver-card-head-copy">
+                <h3>Trip status</h3>
               </div>
             </div>
 
             <div id="travel-status" class="travel-status" data-state="idle" role="status">
               <span class="travel-status-dot" aria-hidden="true"></span>
-              <div>
+              <div class="travel-status-copy">
                 <strong id="travel-status-title">OFF TRAVEL</strong>
-                <p id="travel-status-text">Save your Bus Plate ID Number, then switch ON TRAVEL when you begin your route.</p>
+                <p id="travel-status-text">Save your bus plate number, then switch ON TRAVEL when you begin your route.</p>
               </div>
             </div>
 
@@ -542,9 +530,9 @@
               <span class="driver-card-icon" aria-hidden="true">
                 <svg class="icon"><use href="#i-driver"></use></svg>
               </span>
-              <div>
+              <div class="driver-card-head-copy">
                 <h3>Driver profile</h3>
-                <p>Your name and plate number appear to passengers while ON TRAVEL.</p>
+                <p>Shown to passengers while ON TRAVEL.</p>
               </div>
             </div>
 
@@ -568,7 +556,7 @@
             <div class="profile-divider" aria-hidden="true"></div>
 
             <form id="plate-form" class="profile-form" novalidate>
-              <label class="profile-field-label" for="plate-input">Plate Number</label>
+              <label class="profile-field-label" for="plate-input">Bus plate number</label>
               <div class="plate-row">
                 <div class="plate-input-shell">
                   <svg class="icon" aria-hidden="true"><use href="#i-bus"></use></svg>
@@ -587,7 +575,7 @@
 
           <p class="tracking-note">
             <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
-            <span>Keep this page open while driving. Ending travel or closing the tab takes your bus offline.</span>
+            <span>Keep this page open while driving. Closing the tab takes your bus offline.</span>
           </p>
         </section>
 

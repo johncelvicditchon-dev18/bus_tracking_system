@@ -53,8 +53,6 @@
     driverAvatar: $('#driver-avatar'),
     driverName: $('#driver-name'),
     driverEmail: $('#driver-email'),
-    heroStatus: $('#driver-hero-status'),
-    heroStatusLabel: $('#driver-hero-status-label'),
     nameForm: $('#name-form'),
     nameCard: $('#name-form'),
     nameInput: $('#name-input'),
@@ -1159,9 +1157,9 @@
   async function startTravel() {
     if (!isDriver() || travel.active || travel.starting || travel.ending) return;
     if (!state.user.busPlateNumber) {
-      setPlateError('Save your Bus Plate ID Number before switching ON TRAVEL.');
+      setPlateError('Save your bus plate number before switching ON TRAVEL.');
       els.plateInput.focus();
-      showToast('Save your Bus Plate ID Number before switching ON TRAVEL.', 'error');
+      showToast('Save your bus plate number before switching ON TRAVEL.', 'error');
       return;
     }
     if (!ensureGeolocation()) return;
@@ -1351,42 +1349,31 @@
 
     let stateName = 'idle';
     let title = 'OFF TRAVEL';
-    let text = 'Save your Bus Plate ID Number, then switch ON TRAVEL when you begin your route.';
-    let heroState = 'off';
-    let heroLabel = 'OFF TRAVEL';
+    let text = 'Save your bus plate number, then switch ON TRAVEL when you begin your route.';
 
     if (travel.starting) {
       stateName = 'starting';
       title = 'Switching ON TRAVEL…';
       text = 'Requesting your device location. Allow the browser prompt if it appears.';
-      heroState = 'starting';
-      heroLabel = 'STARTING…';
     } else if (travel.active) {
       stateName = 'live';
       title = 'ON TRAVEL';
-      text = travel.error || `Passengers see Bus ${user.busPlateNumber || ''} as ON TRAVEL on the map. Sharing live GPS.`;
-      heroState = 'live';
-      heroLabel = 'ON TRAVEL';
+      text = travel.error || `Sharing live GPS. Passengers can see Bus ${user.busPlateNumber || ''} on the map.`;
     } else if (travel.ending) {
       stateName = 'starting';
       title = 'Switching OFF TRAVEL…';
       text = 'Updating your status for passengers.';
-      heroState = 'starting';
-      heroLabel = 'STOPPING…';
     } else if (travel.error) {
       stateName = 'error';
       title = 'Sharing stopped';
       text = travel.error;
-      heroState = 'error';
     } else if (user.busPlateNumber) {
-      text = `Switch ON TRAVEL to show Bus ${user.busPlateNumber} live on the passenger map.`;
+      text = `Bus ${user.busPlateNumber} is ready. Switch ON TRAVEL to show it on the passenger map.`;
     }
 
     els.travelStatus.dataset.state = stateName;
     els.travelTitle.textContent = title;
     els.travelText.textContent = text;
-    if (els.heroStatus) els.heroStatus.dataset.state = heroState;
-    if (els.heroStatusLabel) els.heroStatusLabel.textContent = heroLabel;
 
     const showFacts = travel.active && Boolean(travel.lastFix);
     els.travelFacts.hidden = !showFacts;
@@ -1415,7 +1402,7 @@
     }
     if (els.travelToggleHint) {
       els.travelToggleHint.textContent = !user.busPlateNumber && !travel.active
-        ? 'Save your Bus Plate ID Number first'
+        ? 'Save your bus plate number first'
         : travel.starting
           ? 'Requesting GPS access from this device'
           : travel.ending
@@ -1424,7 +1411,7 @@
               ? 'Passengers can see your bus on the map'
               : 'Toggle on when you start your route';
     }
-    button.title = !travel.active && !user.busPlateNumber ? 'Save your Bus Plate ID Number first' : '';
+    button.title = !travel.active && !user.busPlateNumber ? 'Save your bus plate number first' : '';
   }
 
   async function handleNameSubmit(event) {
@@ -1478,12 +1465,12 @@
     event.preventDefault();
     if (!isDriver() || state.plateSaving) return;
     if (travel.active || travel.starting || travel.ending) {
-      setPlateError('Switch OFF TRAVEL before changing the Bus Plate ID Number.');
+      setPlateError('Switch OFF TRAVEL before changing the bus plate number.');
       return;
     }
     const plate = normalizePlate(els.plateInput.value);
     if (!PLATE_RE.test(plate) || (plate.match(/[A-Z0-9]/g) || []).length < 3) {
-      setPlateError('Enter a valid Bus Plate ID Number (4–15 letters, numbers, spaces or hyphens).');
+      setPlateError('Enter a valid bus plate number (4–15 letters, numbers, spaces or hyphens).');
       els.plateInput.focus();
       return;
     }
@@ -1509,7 +1496,7 @@
       refreshBuses();
     } catch (error) {
       setSaveStatus('plate', '');
-      setPlateError((error && error.message) || 'Could not save the Bus Plate ID Number. Please try again.');
+      setPlateError((error && error.message) || 'Could not save the bus plate number. Please try again.');
     } finally {
       state.plateSaving = false;
       if (state.user) renderDriverView();
@@ -1748,7 +1735,7 @@
           showToast(
             user.busPlateNumber
               ? `Driver dashboard ready for Bus ${user.busPlateNumber}. Switch ON TRAVEL when you begin your route.`
-              : 'Set your Bus Plate ID Number, then switch ON TRAVEL when you are ready.',
+              : 'Set your bus plate number, then switch ON TRAVEL when you are ready.',
             user.busPlateNumber ? 'success' : 'info'
           );
         } else {
