@@ -3172,6 +3172,16 @@ body[data-role="driver"] .role-dot {
   color: #7c8ba1;
 }
 
+/* Passenger-to-bus distance shown in the live bus popup. */
+.bus-popup-meta .bus-popup-distance {
+  color: #1d4ed8;
+  font-weight: 700;
+}
+
+.bus-popup-meta .bus-popup-distance .icon {
+  color: #5b8bd4;
+}
+
 /* --------------------------------------------------------------------------
    Tracking panel (shares the directions panel slot on the left)
    -------------------------------------------------------------------------- */
@@ -3641,7 +3651,49 @@ body[data-role="driver"] .role-dot {
 .bus-item-side {
   flex: none;
   display: flex;
+  flex-direction: column;
   align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+/* Live distance pill: straight-line meters/kilometers from the passenger. */
+.bus-item-distance {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 47px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  color: #64748b;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.bus-item-distance.is-near {
+  background: #ecfdf5;
+  border-color: #b8ecd9;
+  color: #0b7d5f;
+}
+
+.bus-item-distance.is-mid {
+  background: #eff6ff;
+  border-color: #cfe2fb;
+  color: #1d4ed8;
+}
+
+.bus-item-distance.is-far {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+  color: #64748b;
 }
 
 .bus-item-directions {

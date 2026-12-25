@@ -1461,8 +1461,9 @@
   function formatDistance(meters) {
     const value = Number(meters);
     if (!Number.isFinite(value) || value < 0) return '—';
-    if (value < 1000) {
-      return `${Math.max(10, Math.round(value / 10) * 10)} m`;
+    const roundedMeters = Math.round(value / 10) * 10;
+    if (value < 1000 && roundedMeters < 1000) {
+      return `${Math.max(10, roundedMeters)} m`;
     }
     const km = value / 1000;
     if (km >= 100) return `${Math.round(km).toLocaleString('en-US')} km`;
@@ -3644,6 +3645,7 @@
     closeDirections,
     showToast,
     hideToast,
+    formatDistance,
     clearMode,
     hideTopResults,
     prefersReducedMotion,

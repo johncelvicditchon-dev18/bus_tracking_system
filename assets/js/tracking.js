@@ -241,6 +241,41 @@
     };
   }
 
+  // Straight-line distance (meters) from the passenger's live location to a bus.
+  function passengerBusDistance(bus) {
+    if (!state.passengerLocation || !busHasPosition(bus)) return null;
+    const passenger = L.latLng(state.passengerLocation.lat, state.passengerLocation.lng);
+    const meters = passenger.distanceTo(busLatLng(bus));
+    return Number.isFinite(meters) && meters >= 0 ? meters : null;
+  }
+
+  function formatBusDistance(meters) {
+    if (meters === null || meters === undefined) return '';
+    const text = typeof bridge.formatDistance === 'function' ? bridge.formatDistance(meters) : '';
+    return text && text !== '—' ? text : '';
+  }
+
+  // Proximity tier for the distance pill: green while the bus is a short walk
+  // away, blue within a kilometer, neutral slate beyond that.
+  function distanceLevel(meters) {
+    const value = Number(meters);
+    if (meters === null || meters === undefined || !Number.isFinite(value)) return '';
+    if (value < 300) return 'is-near';
+    if (value < 1000) return 'is-mid';
+    return 'is-far';
+  }
+
+  // Shortest straight-line distance from the passenger to any running bus.
+  function nearestBusDistance() {
+    if (!state.passengerLocation || !state.buses.length) return null;
+    let nearest = null;
+    state.buses.forEach((bus) => {
+      const meters = passengerBusDistance(bus);
+      if (meters !== null && (nearest === null || meters < nearest)) nearest = meters;
+    });
+    return nearest;
+  }
+
   function popupOptions() {
     return {
       className: 'waypoint-popup',
@@ -494,6 +529,12 @@
     }
     if (isPassenger() && state.passengerLocation) {
       renderPassengerLocation(now);
+      // Distances shift as buses and the passenger move: refresh the pills,
+      // the nearest-first order and the summary on every clock tick.
+      if (state.buses.length) {
+        renderBusList();
+        updatePassengerSummary();
+      }
     }
   }
 
@@ -557,11 +598,16 @@
     speed.appendChild(iconSvg('navigation'));
     const speedText = el('span');
     speed.appendChild(speedText);
+    const distance = el('span', 'bus-popup-distance');
+    distance.hidden = true;
+    distance.appendChild(iconSvg('route'));
+    const distanceText = el('span');
+    distance.appendChild(distanceText);
     const updated = el('span');
     updated.appendChild(iconSvg('clock'));
     const updatedText = el('span');
     updated.appendChild(updatedText);
-    meta.append(speed, updated);
+    meta.append(distance, speed, updated);
 
     const actions = el('div', 'popup-actions');
     const directionsBtn = el('button', 'popup-btn popup-btn--primary');
@@ -593,6 +639,10 @@
       driverName.textContent = nextBus.driverName || 'Unknown driver';
       plateNumber.textContent = nextBus.plateNumber || '—';
       speedText.textContent = formatSpeed(nextBus.speed);
+      const meters = passengerBusDistance(nextBus);
+      const distanceLabel = formatBusDistance(meters);
+      distance.hidden = !distanceLabel;
+      distanceText.textContent = distanceLabel ? `${distanceLabel} away` : '';
       updatedText.textContent = `Updated ${formatRelative(nextBus.updatedAt)}`;
     }
 
@@ -745,15 +795,19 @@
     main.append(iconWrap, text);
 
     const side = el('div', 'bus-item-side');
+    const distance = el('span', 'bus-item-distance');
+    distance.hidden = true;
+    distance.setAttribute('aria-hidden', 'true');
+    distance.title = 'Straight-line distance from your live location';
     const directionsBtn = el('button', 'bus-item-directions');
     directionsBtn.type = 'button';
     directionsBtn.dataset.busAction = 'directions';
     directionsBtn.title = 'Driving directions to this bus';
     directionsBtn.appendChild(iconSvg('directions'));
-    side.appendChild(directionsBtn);
+    side.append(distance, directionsBtn);
 
     root.append(main, side);
-    return { root, main, plate, status, driver, speed, dot, updated, directionsBtn };
+    return { root, main, plate, status, driver, speed, dot, updated, distance, directionsBtn };
   }
 
   function updateBusItem(item, bus, now) {
@@ -767,7 +821,21 @@
     item.speed.textContent = formatSpeed(bus.speed);
     item.updated.dataset.updatedAt = String(bus.updatedAt || 0);
     item.updated.textContent = `Updated ${formatRelative(bus.updatedAt, now)}`;
-    item.main.setAttribute('aria-label', `Show bus ${plate} on the map. Driver is ON TRAVEL.`);
+
+    const meters = passengerBusDistance(bus);
+    const distance = formatBusDistance(meters);
+    item.distance.hidden = !distance;
+    item.distance.classList.remove('is-near', 'is-mid', 'is-far');
+    if (distance) {
+      item.distance.textContent = distance;
+      const level = distanceLevel(meters);
+      if (level) item.distance.classList.add(level);
+    }
+
+    item.main.setAttribute(
+      'aria-label',
+      `Show bus ${plate} on the map${distance ? `, about ${distance} from you` : ''}. Driver is ON TRAVEL.`
+    );
     item.directionsBtn.setAttribute('aria-label', `Directions to bus ${plate}`);
   }
 
@@ -796,8 +864,21 @@
       state.listItems.delete(id);
     });
 
-    // Keep DOM order in sync with the server order without moving focused nodes needlessly.
-    buses.forEach((bus, index) => {
+    // Nearest bus first while the passenger's live location is known; buses
+    // without a distance keep their original (server) order after the rest.
+    const ordered = state.passengerLocation
+      ? buses
+          .map((bus, index) => ({ bus, index, meters: passengerBusDistance(bus) }))
+          .sort((a, b) => {
+            const left = a.meters === null ? Number.POSITIVE_INFINITY : a.meters;
+            const right = b.meters === null ? Number.POSITIVE_INFINITY : b.meters;
+            return left === right ? a.index - b.index : left - right;
+          })
+          .map((entry) => entry.bus)
+      : buses;
+
+    // Keep DOM order in sync (nearest first) without moving focused nodes needlessly.
+    ordered.forEach((bus, index) => {
       const item = state.listItems.get(bus.id);
       if (!item) return;
       const current = els.busesList.children[index];
@@ -825,7 +906,13 @@
     } else if (count === 0) {
       els.busesSummary.textContent = 'No driver is ON TRAVEL right now';
     } else {
-      els.busesSummary.textContent = count === 1 ? '1 bus on the road' : `${count} buses on the road`;
+      const base = count === 1 ? '1 bus on the road' : `${count} buses on the road`;
+      const nearest = formatBusDistance(nearestBusDistance());
+      els.busesSummary.textContent = !nearest
+        ? base
+        : count === 1
+          ? `${base} · ${nearest} away`
+          : `${base} · nearest ${nearest}`;
     }
   }
 
@@ -882,6 +969,7 @@
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return;
     const rawAccuracy = detail.accuracy;
     const accuracy = rawAccuracy === null || rawAccuracy === undefined || rawAccuracy === '' ? null : Number(rawAccuracy);
+    const firstFix = !state.passengerLocation;
     state.passengerLocation = {
       lat,
       lng,
@@ -890,6 +978,12 @@
     };
     state.passengerLocationError = null;
     renderPassengerLocation();
+    if (firstFix && state.buses.length) {
+      // Distances just became available: show them right away instead of
+      // waiting for the next clock tick.
+      renderBusList();
+      updatePassengerSummary();
+    }
   }
 
   function handlePassengerLocationError(detail) {
@@ -902,6 +996,11 @@
         hint: 'Allow location access in your browser settings, then tap the target button.'
       };
       renderPassengerLocation();
+      // Without a live position the distances are no longer meaningful.
+      if (state.buses.length) {
+        renderBusList();
+        updatePassengerSummary();
+      }
       return;
     }
     // Timeouts or temporarily unavailable GPS: keep showing the last live fix.
