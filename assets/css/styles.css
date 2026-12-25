@@ -1294,6 +1294,62 @@ body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
   transition: background 0.16s ease, color 0.16s ease, transform 0.1s ease, box-shadow 0.16s ease;
 }
 
+/* Map camera (rotate + tilt) controls and sync state */
+.map-btn--compass .compass-dial {
+  width: 27px;
+  height: 27px;
+}
+
+.compass-ring {
+  fill: rgba(148, 163, 184, 0.12);
+  stroke: #64748b;
+  stroke-width: 2;
+}
+
+.map-btn--tilt[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent-strong);
+  color: #ffffff;
+}
+
+#map.map-rotating {
+  cursor: grabbing;
+}
+
+/* While the GL camera is rotated/tilted, the camera module owns every
+   overlay transform — Leaflet's zoom/pan transitions must not fight it. */
+.map-camera-active .leaflet-marker-icon,
+.map-camera-active .leaflet-popup,
+.map-camera-active .leaflet-tooltip {
+  transition: none !important;
+}
+
+/* Vector overlays (routes, circles) are re-drawn in the shadow pane to match
+   the GL projection while rotated; hide Leaflet's flat SVG render. */
+.map-camera-active .leaflet-overlay-pane {
+  visibility: hidden;
+}
+
+.map-vector-shadow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* The map owns every touch gesture (pan, pinch, twist) on all devices. */
+#map {
+  touch-action: none;
+}
+
+/* Rotation/tilt needs the GL camera — hide the controls on the raster
+   fallback map. */
+.is-raster-fallback #compass-btn,
+.is-raster-fallback #tilt-btn {
+  display: none;
+}
+
 .map-btn .icon {
   width: 21px;
   height: 21px;

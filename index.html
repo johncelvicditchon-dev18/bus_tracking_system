@@ -338,6 +338,22 @@
 
     <!-- Floating map controls -->
     <div class="map-actions" role="group" aria-label="Map controls">
+      <button type="button" id="compass-btn" class="map-btn map-btn--compass" aria-label="Reset map orientation to north" title="Reset rotation &amp; tilt">
+        <svg class="compass-dial" viewBox="0 0 36 36" aria-hidden="true" focusable="false">
+          <circle class="compass-ring" cx="18" cy="18" r="13"/>
+          <g id="compass-needle">
+            <polygon points="18,7.5 21.2,18 14.8,18" fill="#e5484d"/>
+            <polygon points="18,28.5 21.2,18 14.8,18" fill="#9aa8ba"/>
+          </g>
+          <circle cx="18" cy="18" r="1.9" fill="#334155"/>
+        </svg>
+      </button>
+      <button type="button" id="tilt-btn" class="map-btn map-btn--tilt" aria-label="Toggle 3D tilt" aria-pressed="false" title="Tilt map (3D view)">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M12 4 3.5 8.75 12 13.5l8.5-4.75L12 4Z"/>
+          <path d="m3.5 13.5 8.5 4.75 8.5-4.75" opacity=".5"/>
+        </svg>
+      </button>
       <button type="button" id="locate-btn" class="map-btn" aria-label="Show my current location" data-tooltip="Center on me" title="Show my current location">
         <svg class="icon" aria-hidden="true"><use href="#i-locate"></use></svg>
         <span class="btn-spinner" aria-hidden="true"></span>

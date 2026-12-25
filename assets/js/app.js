@@ -77,7 +77,10 @@
     originInput: $('#origin-input'),
     originResults: $('#origin-results'),
     destinationInput: $('#destination-input'),
-    destinationResults: $('#destination-results')
+    destinationResults: $('#destination-results'),
+    compassBtn: $('#compass-btn'),
+    tiltBtn: $('#tilt-btn'),
+    compassNeedle: $('#compass-needle')
   };
 
   if (!window.L) {
@@ -188,6 +191,780 @@
     buses: L.layerGroup().addTo(map),
     driver: L.layerGroup().addTo(map)
   };
+
+  /* ------------------------------------------------------------------------
+     Map camera — rotate (bearing), tilt (pitch) and smooth GL-driven zoom.
+     The MapLibre GL camera renders the rotated/tilted basemap edge-to-edge,
+     and Leaflet overlays (markers, popups, tooltips, routes, circles) are
+     re-aligned to the GL projection on every frame while the camera is off
+     north-up. At bearing 0 / pitch 0 the stock Leaflet code path runs
+     untouched, so no other part of the app needs to change.
+     ------------------------------------------------------------------------ */
+
+  const CAMERA_TUNING = Object.freeze({
+    maxPitch: 60,          // deg — tilt limit (MapLibre-style 3D view)
+    rotatePerPx: 0.25,     // deg of bearing per px of horizontal drag
+    tiltPerPx: 0.22,       // deg of pitch per px of vertical drag
+    wheelPxPerZoom: 60,    // px of wheel scroll per zoom level
+    zoomAnimMs: 220,       // GL zoom ease duration
+    flyMs: 650,            // GL fly duration (flyTo / flyToBounds / setView)
+    inertiaDecay: 0.93,    // per-frame velocity retention after pan release
+    inertiaMin: 0.02,      // px/ms — inertia stops below this
+    dragClickTolerance: 6  // px — movement that turns a tap into a drag
+  });
+
+  const camera = {
+    bearing: 0,
+    pitch: 0,
+    active: false,       // true while the camera is off north-up (sync running)
+    rafId: 0,
+    animZoom: false,     // GL is animating a zoom change
+    suppressSync: false, // the GL plugin must not snap GL during GL animations
+    wheelPx: 0,
+    wheelTimer: 0,
+    pan: null,           // active pan gesture (mouse drag / one finger)
+    pinch: null,         // active two-finger gesture (zoom + twist + pan)
+    rotate: null,        // active rotate/tilt gesture (right/ctrl drag)
+    inertia: null,       // active pan inertia animation
+    dragMoved: false,    // a camera drag happened — suppress the next click
+    dragMovedTimer: 0,
+    holdUntil: 0,
+    shadowPane: null,
+    shadowSvg: null,
+    shadowSize: null,
+    lastNeedle: null,
+    lastTiltOn: null
+  };
+
+  function cameraAvailable() {
+    return !baseMapFallback && Boolean(maplibreMap);
+  }
+
+  function normalizeBearing(value) {
+    let b = ((value % 360) + 360) % 360;
+    if (b > 180) b -= 360;
+    return Math.abs(b) < 0.05 ? 0 : b;
+  }
+
+  function clampZoom(z) {
+    return Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), z));
+  }
+
+  function snapZoom(z) {
+    const step = map.options.zoomSnap || 0;
+    return step ? Math.round(z / step) * step : z;
+  }
+
+  // Geo helpers -----------------------------------------------------------
+
+  function lngPerPx(zoomGL) {
+    return 360 / (512 * Math.pow(2, zoomGL));
+  }
+
+  // Shift a LngLat by screen pixels at the given GL zoom (small distances).
+  function lngLatShiftPx(ll, dx, dy, zoomGL) {
+    const k = lngPerPx(zoomGL);
+    const lat = ll.lat - dy * k * Math.cos((ll.lat * Math.PI) / 180);
+    const lng = ll.lng + dx * k;
+    return { lat: Math.max(-85, Math.min(85, lat)), lng };
+  }
+
+  function lngLatOf(value) {
+    const ll = L.latLng(value);
+    return { lat: ll.lat, lng: ll.lng };
+  }
+
+  // GL canvas offset ------------------------------------------------------
+  // The GL canvas is oversized (padding) and offset inside the tile pane, so
+  // GL pixel coordinates and container pixel coordinates differ by glOff:
+  //   containerPoint = glProject(latlng) + glOff
+  //   glUnproject needs (containerPoint - glOff)
+  function glContainerOffset() {
+    return L.DomUtil.getPosition(glLayer.getContainer()).add(map._getMapPanePos());
+  }
+
+  function glProjectToContainer(latlng) {
+    const p = maplibreMap.project([latlng.lng, latlng.lat]);
+    const off = glContainerOffset();
+    return L.point(p.x + off.x, p.y + off.y);
+  }
+
+  function screenToLngLat(clientX, clientY) {
+    const rect = els.map.getBoundingClientRect();
+    const off = glContainerOffset();
+    const x = clientX - rect.left - off.x;
+    const y = clientY - rect.top - off.y;
+    const ll = maplibreMap.unproject([x, y]);
+    return { lat: ll.lat, lng: ll.lng };
+  }
+
+  // Move the GL camera so that `anchorLL` sits at client point `screenPt`
+  // under the requested zoom/bearing/pitch. Iterative — projection with
+  // bearing/pitch is nonlinear, and each jump lets project() correct the
+  // residual (sub-pixel after 3-4 rounds). Returns the solved center.
+  function jumpToAnchor(anchorLL, screenPt, zoomLeaflet, bearing, pitch) {
+    const zoomGL = zoomLeaflet - 1;
+    const rect = els.map.getBoundingClientRect();
+    const targetX = screenPt.x - rect.left;
+    const targetY = screenPt.y - rect.top;
+    let center = maplibreMap.getCenter();
+    const rad = (bearing * Math.PI) / 180;
+    const cosB = Math.cos(rad);
+    const sinB = Math.sin(rad);
+    for (let i = 0; i < 4; i++) {
+      maplibreMap.jumpTo({ center: [center.lng, center.lat], zoom: zoomGL, bearing, pitch });
+      const shown = maplibreMap.project([anchorLL.lng, anchorLL.lat]);
+      const off = glContainerOffset();
+      const errX = (targetX - off.x) - shown.x;
+      const errY = (targetY - off.y) - shown.y;
+      if (Math.abs(errX) < 0.4 && Math.abs(errY) < 0.4) break;
+      // The correction must be applied in map space: rotate the desired
+      // screen-space error into the camera's rotated frame first.
+      const shiftX = -errX * cosB - errY * sinB;
+      const shiftY = errX * sinB - errY * cosB;
+      center = lngLatShiftPx(center, shiftX, shiftY, zoomGL);
+    }
+    return center;
+  }
+
+  // Sync DOM (per frame) --------------------------------------------------
+
+  function ensureCameraDom() {
+    if (camera.shadowPane) return;
+    const pane = map.createPane('wmShadowPane');
+    pane.style.zIndex = '450'; // above vector overlays (400), below markers (600)
+    pane.style.pointerEvents = 'none';
+    pane.style.visibility = 'hidden';
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'map-vector-shadow');
+    pane.appendChild(svg);
+    camera.shadowPane = pane;
+    camera.shadowSvg = svg;
+  }
+
+  function circleRingPoints(center, radiusMeters, steps) {
+    const ring = [];
+    const lat1 = (center.lat * Math.PI) / 180;
+    const lng1 = (center.lng * Math.PI) / 180;
+    const angular = radiusMeters / 6378137;
+    for (let i = 0; i <= steps; i++) {
+      const brg = (i / steps) * Math.PI * 2;
+      const lat2 = Math.asin(Math.sin(lat1) * Math.cos(angular) + Math.cos(lat1) * Math.sin(angular) * Math.cos(brg));
+      const lng2 = lng1 + Math.atan2(Math.sin(brg) * Math.sin(angular) * Math.cos(lat1), Math.cos(angular) - Math.sin(lat1) * Math.sin(lat2));
+      ring.push(L.latLng((lat2 * 180) / Math.PI, (lng2 * 180) / Math.PI));
+    }
+    return ring;
+  }
+
+  function shadowPathFromLatLngs(latlngs, close, gl, off, panePos, layer) {
+    let d = '';
+    for (let i = 0; i < latlngs.length; i++) {
+      const p = gl.project([latlngs[i].lng, latlngs[i].lat]);
+      d += (i ? 'L' : 'M') + (p.x + off.x - panePos.x).toFixed(1) + ' ' + (p.y + off.y - panePos.y).toFixed(1);
+    }
+    if (close) d += 'Z';
+    const o = layer.options || {};
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('fill', close ? (o.fillColor || o.color || '#3388ff') : 'none');
+    path.setAttribute('fill-opacity', close ? (o.fillOpacity != null ? o.fillOpacity : 0.2) : 0);
+    path.setAttribute('stroke', o.stroke === false ? 'none' : (o.color || '#3388ff'));
+    path.setAttribute('stroke-opacity', o.opacity != null ? o.opacity : 1);
+    path.setAttribute('stroke-width', o.weight || 3);
+    if (o.dashArray) path.setAttribute('stroke-dasharray', o.dashArray);
+    path.setAttribute('stroke-linecap', o.lineCap || 'round');
+    path.setAttribute('stroke-linejoin', o.lineJoin || 'round');
+    return path;
+  }
+
+  // Re-draw routes / circles in the shadow pane while the camera is rotated,
+  // matching the GL projection (Leaflet's own SVG would stay unrotated).
+  function drawShadowVectors(panePos) {
+    const svg = camera.shadowSvg;
+    if (!svg) return;
+    const size = map.getSize();
+    if (!camera.shadowSize || camera.shadowSize.x !== size.x || camera.shadowSize.y !== size.y) {
+      svg.setAttribute('width', size.x);
+      svg.setAttribute('height', size.y);
+      camera.shadowSize = size;
+    }
+    const gl = maplibreMap;
+    const off = glContainerOffset();
+    svg.replaceChildren();
+    map.eachLayer((layer) => {
+      if (layer instanceof L.Polyline) {
+        let groups = layer.getLatLngs();
+        if (groups.length && groups[0] instanceof L.LatLng) groups = [groups];
+        groups.forEach((part) => {
+          if (part.length >= 2) svg.appendChild(shadowPathFromLatLngs(part, false, gl, off, panePos, layer));
+        });
+      } else if (layer instanceof L.Circle) {
+        const ring = circleRingPoints(layer.getLatLng(), layer.getRadius(), 48);
+        svg.appendChild(shadowPathFromLatLngs(ring, true, gl, off, panePos, layer));
+      } else if (layer instanceof L.CircleMarker) {
+        const p = gl.project([layer.getLatLng().lng, layer.getLatLng().lat]);
+        const r = layer.options.radius || 10;
+        const x = p.x + off.x - panePos.x;
+        const y = p.y + off.y - panePos.y;
+        const o = layer.options || {};
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', `M${x - r} ${y}A${r} ${r} 0 1 1 ${x + r} ${y}A${r} ${r} 0 1 1 ${x - r} ${y}Z`);
+        path.setAttribute('fill', o.fillColor || o.color || '#3388ff');
+        path.setAttribute('fill-opacity', o.fillOpacity != null ? o.fillOpacity : 0.2);
+        path.setAttribute('stroke', o.stroke === false ? 'none' : (o.color || '#3388ff'));
+        path.setAttribute('stroke-opacity', o.opacity != null ? o.opacity : 1);
+        path.setAttribute('stroke-width', o.weight || 3);
+        svg.appendChild(path);
+      }
+    });
+  }
+
+  function iconAnchorOf(layer) {
+    const icon = layer && layer.options && layer.options.icon;
+    const anchor = icon && icon.options && icon.options.iconAnchor;
+    return Array.isArray(anchor) ? anchor : [0, 0];
+  }
+
+  function iconAnchorDelta(source, kind) {
+    // Leaflet measures popup/tooltip anchor options from the icon anchor; the
+    // delta from the geographic point is anchor-relative for popups and
+    // tooltips alike (verified against Leaflet's _updatePosition math).
+    const get = source && (kind === 'popup' ? source._getPopupAnchor : source._getTooltipAnchor);
+    let value = [0, 0];
+    try {
+      const raw = typeof get === 'function' ? get.call(source) : null;
+      if (raw) value = raw;
+    } catch (error) { /* non-marker sources have no anchor */ }
+    return Array.isArray(value) ? value : [0, 0];
+  }
+
+  // Per-frame overlay alignment -------------------------------------------
+
+  function syncOverlays() {
+    if (!camera.active || !cameraAvailable()) return;
+    try {
+      const gl = maplibreMap;
+      camera.bearing = normalizeBearing(gl.getBearing());
+      camera.pitch = gl.getPitch() || 0;
+      const rotate = camera.bearing ? ` rotate(${-camera.bearing}deg)` : '';
+      const panePos = map._getMapPanePos();
+      const off = glContainerOffset();
+
+      map.eachLayer((layer) => {
+        if (!(layer instanceof L.Marker)) return;
+        const el = layer.getElement && layer.getElement();
+        if (!el || !layer.getLatLng) return;
+        const ll = layer.getLatLng();
+        if (!ll) return;
+        const p = gl.project([ll.lng, ll.lat]);
+        const anchor = iconAnchorOf(layer);
+        el.style.transformOrigin = anchor[0] + 'px ' + anchor[1] + 'px';
+        el.style.transform = `translate3d(${(p.x + off.x - panePos.x).toFixed(1)}px,${(p.y + off.y - panePos.y).toFixed(1)}px,0)` + rotate;
+      });
+
+      // Popups: Leaflet places them with bottom/left + a transform of
+      // (geoLayerPoint + popupAnchor); add the GL-vs-Leaflet delta and the
+      // counter-rotation around the tail.
+      const popup = map._popup;
+      if (popup && popup._container && popup._latlng) {
+        const ll = popup._latlng;
+        const p = gl.project([ll.lng, ll.lat]);
+        const native = map.latLngToContainerPoint(ll);
+        const dx = p.x + off.x - native.x;
+        const dy = p.y + off.y - native.y;
+        const anchor = iconAnchorDelta(popup._source, 'popup');
+        const geoLayer = map.latLngToLayerPoint(ll);
+        const el = popup._container;
+        el.style.transformOrigin = '50% 100%';
+        el.style.transform = `translate3d(${(geoLayer.x + anchor[0] + dx).toFixed(1)}px,${(geoLayer.y + anchor[1] + dy).toFixed(1)}px,0)` + rotate;
+      }
+
+      // Tooltips: native transform = geoLayerPoint - (subX, subY) + offset +
+      // tooltipAnchor; apply the same GL delta and counter-rotation.
+      const tooltip = map._tooltip;
+      if (tooltip && tooltip._container && tooltip._latlng) {
+        const ll = tooltip._latlng;
+        const p = gl.project([ll.lng, ll.lat]);
+        const native = map.latLngToContainerPoint(ll);
+        const dx = p.x + off.x - native.x;
+        const dy = p.y + off.y - native.y;
+        const el = tooltip._container;
+        const w = el.offsetWidth || 0;
+        const h = el.offsetHeight || 0;
+        const dir = tooltip.options.direction || 'top';
+        const o = tooltip.options.offset || [0, 0];
+        const anchor = iconAnchorDelta(tooltip._source, 'tooltip');
+        const geoLayer = map.latLngToLayerPoint(ll);
+        let sub = [w / 2, h];
+        let origin = '50% 100%';
+        if (dir === 'bottom') { sub = [w / 2, 0]; origin = '50% 0%'; }
+        else if (dir !== 'top') { sub = [w / 2, h / 2]; origin = '50% 50%'; }
+        const x = geoLayer.x - sub[0] + o[0] + anchor[0] + dx;
+        const y = geoLayer.y - sub[1] + o[1] + anchor[1] + dy;
+        el.style.transformOrigin = origin;
+        el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)` + rotate;
+      }
+
+      drawShadowVectors(panePos);
+      updateCameraUI();
+
+      if (
+        camera.bearing === 0 &&
+        camera.pitch === 0 &&
+        performance.now() >= (camera.holdUntil || 0)
+      ) exitCameraSync();
+    } catch (error) {
+      resetMapCameraHard();
+    }
+  }
+
+  function cameraLoop() {
+    if (!camera.active) return;
+    camera.rafId = requestAnimationFrame(cameraLoop);
+    syncOverlays();
+  }
+
+  function enterCameraSync() {
+    if (camera.active || !cameraAvailable()) return;
+    camera.active = true;
+    ensureCameraDom();
+    if (camera.shadowPane) camera.shadowPane.style.visibility = '';
+    els.map.classList.add('map-camera-active');
+    // The camera module owns dragging/pinch/zoom while rotated.
+    map.dragging.disable();
+    map.touchZoom.disable();
+    map.scrollWheelZoom.disable();
+    map.boxZoom.disable();
+    map.doubleClickZoom.disable();
+    map.keyboard.disable();
+    camera.rafId = requestAnimationFrame(cameraLoop);
+  }
+
+  function exitCameraSync() {
+    if (!camera.active) return;
+    camera.active = false;
+    if (camera.rafId) cancelAnimationFrame(camera.rafId);
+    camera.rafId = 0;
+    if (camera.shadowPane) camera.shadowPane.style.visibility = 'hidden';
+    els.map.classList.remove('map-camera-active');
+    map.dragging.enable();
+    map.touchZoom.enable();
+    map.scrollWheelZoom.enable();
+    map.boxZoom.enable();
+    map.doubleClickZoom.enable();
+    map.keyboard.enable();
+    camera.pan = null;
+    camera.pinch = null;
+    camera.rotate = null;
+    camera.inertia = null;
+    updateCameraUI();
+  }
+
+  // Camera commands -------------------------------------------------------
+
+  function updateCameraUI() {
+    if (els.compassNeedle) {
+      const transform = camera.bearing ? `rotate(${-camera.bearing} 18 18)` : '';
+      if (camera.lastNeedle !== transform) {
+        camera.lastNeedle = transform;
+        els.compassNeedle.setAttribute('transform', transform);
+      }
+    }
+    if (els.tiltBtn) {
+      const on = camera.pitch > 0.5;
+      if (camera.lastTiltOn !== on) {
+        camera.lastTiltOn = on;
+        els.tiltBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        els.tiltBtn.classList.toggle('is-active', on);
+      }
+    }
+  }
+
+  function setCameraView(target, options) {
+    if (!cameraAvailable()) return;
+    const bearing = normalizeBearing(target.bearing || 0);
+    const pitch = clampPitch((target.pitch || 0));
+    const animate = !(options && options.animate === false) && !prefersReducedMotion;
+    if (bearing !== 0 || pitch !== 0) enterCameraSync();
+    if (animate) {
+      // Hold the sync through the ease — GL's pitch/bearing read ~0 for the
+      // first frames and the per-frame exit check must not fire early.
+      camera.holdUntil = performance.now() + (options && options.duration ? options.duration : 450) + 150;
+      maplibreMap.easeTo({ bearing, pitch, duration: options && options.duration ? options.duration : 450 });
+    } else {
+      maplibreMap.jumpTo({ bearing, pitch });
+      camera.bearing = bearing;
+      camera.pitch = pitch;
+      if (bearing === 0 && pitch === 0) exitCameraSync();
+    }
+    updateCameraUI();
+  }
+
+  // Zoom driven by the GL camera (used while rotated): Leaflet state is set
+  // immediately without animation, the plugin is told not to snap GL, and GL
+  // animates to the target.
+  function cameraZoomTo(targetZoomLeaflet) {
+    if (!cameraAvailable()) return;
+    const z = clampZoom(snapZoom(targetZoomLeaflet));
+    enterCameraSync();
+    camera.animZoom = true;
+    camera.suppressSync = true;
+    maplibreMap.easeTo({
+      zoom: z - 1,
+      bearing: camera.bearing,
+      pitch: camera.pitch,
+      duration: prefersReducedMotion ? 0 : CAMERA_TUNING.zoomAnimMs
+    });
+    map.setZoom(z, { animate: false });
+    maplibreMap.once('moveend', () => {
+      camera.animZoom = false;
+      camera.suppressSync = false;
+    });
+    window.setTimeout(() => {
+      camera.animZoom = false;
+      camera.suppressSync = false;
+    }, 1200);
+  }
+
+  // Fly equivalent used while rotated (GL animates; Leaflet state jumps).
+  function cameraFlyTo(latlng, targetZoomLeaflet) {
+    if (!cameraAvailable()) return;
+    const ll = lngLatOf(latlng);
+    const z = clampZoom(targetZoomLeaflet == null ? map.getZoom() : targetZoomLeaflet);
+    enterCameraSync();
+    camera.animZoom = true;
+    camera.suppressSync = true;
+    maplibreMap.easeTo({
+      center: [ll.lng, ll.lat],
+      zoom: z - 1,
+      bearing: camera.bearing,
+      pitch: camera.pitch,
+      duration: prefersReducedMotion ? 0 : CAMERA_TUNING.flyMs
+    });
+    map.setView([ll.lat, ll.lng], z, { animate: false });
+    maplibreMap.once('moveend', () => {
+      camera.animZoom = false;
+      camera.suppressSync = false;
+    });
+    window.setTimeout(() => {
+      camera.animZoom = false;
+      camera.suppressSync = false;
+    }, 1500);
+  }
+
+  function resetMapCameraHard() {
+    camera.bearing = 0;
+    camera.pitch = 0;
+    camera.animZoom = false;
+    camera.suppressSync = false;
+    camera.wheelPx = 0;
+    camera.pan = null;
+    camera.pinch = null;
+    camera.rotate = null;
+    camera.inertia = null;
+    exitCameraSync();
+    updateCameraUI();
+  }
+
+  // Pan gestures ----------------------------------------------------------
+
+  function startPanGesture(point) {
+    if (camera.inertia) cancelAnimationFrame(camera.inertia);
+    camera.pan = {
+      startX: point.x,
+      startY: point.y,
+      last: L.point(point.x, point.y),
+      lastTime: performance.now(),
+      samples: [],
+      moved: false
+    };
+    camera.inertia = null;
+    state.followUserLocation = false;
+    map.fire('dragstart');
+  }
+
+  function movePanGesture(point) {
+    const pan = camera.pan;
+    if (!pan) return;
+    const from = map.mouseEventToContainerPoint({ clientX: pan.last.x, clientY: pan.last.y });
+    const to = map.mouseEventToContainerPoint({ clientX: point.x, clientY: point.y });
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    if (Math.abs(point.x - pan.startX) + Math.abs(point.y - pan.startY) > CAMERA_TUNING.dragClickTolerance) {
+      pan.moved = true;
+      markCameraDrag();
+    }
+    if (dx || dy) map.panBy(L.point(-dx, -dy), { animate: false });
+    const now = performance.now();
+    pan.samples.push({ dx, dy, dt: now - pan.lastTime });
+    if (pan.samples.length > 5) pan.samples.shift();
+    pan.last = L.point(point.x, point.y);
+    pan.lastTime = now;
+  }
+
+  function endPanGesture() {
+    const pan = camera.pan;
+    camera.pan = null;
+    if (!pan || !pan.moved) return;
+    let vx = 0;
+    let vy = 0;
+    let totalDt = 0;
+    pan.samples.forEach((s) => { totalDt += s.dt; });
+    if (totalDt > 0 && totalDt < 120) {
+      pan.samples.forEach((s) => {
+        vx += s.dx / totalDt;
+        vy += s.dy / totalDt;
+      });
+    }
+    if (Math.hypot(vx, vy) < 0.08) return;
+    let last = performance.now();
+    const step = () => {
+      if (!camera.active) return;
+      const now = performance.now();
+      const dt = Math.min(48, now - last);
+      last = now;
+      map.panBy(L.point(-vx * dt, -vy * dt), { animate: false });
+      vx *= CAMERA_TUNING.inertiaDecay;
+      vy *= CAMERA_TUNING.inertiaDecay;
+      if (Math.hypot(vx, vy) > CAMERA_TUNING.inertiaMin) camera.inertia = requestAnimationFrame(step);
+      else camera.inertia = null;
+    };
+    camera.inertia = requestAnimationFrame(step);
+  }
+
+  function markCameraDrag() {
+    camera.dragMoved = true;
+    clearTimeout(camera.dragMovedTimer);
+    camera.dragMovedTimer = window.setTimeout(() => { camera.dragMoved = false; }, 400);
+  }
+
+  // Input wiring ----------------------------------------------------------
+
+  function initCameraInput() {
+    // Correct every pointer->coordinate conversion while the camera is
+    // rotated/tilted (clicks, pin drops, wheel anchoring, hit responses).
+    const nativeMouseToContainerPoint = map.mouseEventToContainerPoint.bind(map);
+    map.mouseEventToContainerPoint = function (e) {
+      if (!camera.active || !cameraAvailable()) return nativeMouseToContainerPoint(e);
+      const rect = els.map.getBoundingClientRect();
+      const ll = screenToLngLat(e.clientX, e.clientY);
+      const p = this.latLngToContainerPoint([ll.lat, ll.lng]);
+      return L.point(p.x, p.y);
+    };
+
+    // Rotate + tilt: right-button drag or ctrl/cmd + drag.
+    els.map.addEventListener('mousedown', (e) => {
+      if (!cameraAvailable()) return;
+      if (e.button === 2 || e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        camera.rotate = { x: e.clientX, y: e.clientY };
+        els.map.classList.add('map-rotating');
+        const onMove = (ev) => {
+          if (!camera.rotate) return;
+          const dx = ev.clientX - camera.rotate.x;
+          const dy = ev.clientY - camera.rotate.y;
+          camera.rotate.x = ev.clientX;
+          camera.rotate.y = ev.clientY;
+          enterCameraSync();
+          maplibreMap.jumpTo({
+            bearing: normalizeBearing(maplibreMap.getBearing() + dx * CAMERA_TUNING.rotatePerPx),
+            pitch: clampPitch((maplibreMap.getPitch() || 0) - dy * CAMERA_TUNING.tiltPerPx)
+          });
+        };
+        const onUp = () => {
+          camera.rotate = null;
+          els.map.classList.remove('map-rotating');
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+        return;
+      }
+      if (e.button === 0 && camera.active) {
+        startPanGesture({ x: e.clientX, y: e.clientY });
+        camera.pan.startX = e.clientX;
+        camera.pan.startY = e.clientY;
+        const onMove = (ev) => {
+          if (!camera.pan) return;
+          movePanGesture({ x: ev.clientX, y: ev.clientY });
+        };
+        const onUp = () => {
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+          endPanGesture();
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      }
+    });
+
+    els.map.addEventListener('contextmenu', (e) => {
+      if (cameraAvailable()) e.preventDefault();
+    });
+
+    // Suppress the click that follows a camera drag (would drop a pin).
+    els.map.addEventListener('click', (e) => {
+      if (camera.dragMoved) e.stopPropagation();
+    }, true);
+    els.map.addEventListener('dblclick', (e) => {
+      if (camera.dragMoved) { e.stopPropagation(); return; }
+      if (camera.active && cameraAvailable()) {
+        e.stopPropagation();
+        cameraZoomTo(map.getZoom() + 1);
+      }
+    }, true);
+
+    // Compass: reset to north-up, flat. Tilt: toggle the 3D view.
+    if (els.compassBtn) {
+      els.compassBtn.addEventListener('click', () => {
+        setCameraView({ bearing: 0, pitch: 0, animate: true, duration: 500 });
+      });
+    }
+    if (els.tiltBtn) {
+      els.tiltBtn.addEventListener('click', () => {
+        setCameraView({
+          bearing: camera.bearing,
+          pitch: camera.pitch > 0.5 ? 0 : 50,
+          animate: true,
+          duration: 400
+        });
+      });
+    }
+
+    // Wheel: GL-driven zoom while rotated (smooth ease, center anchored).
+    els.map.addEventListener('wheel', (e) => {
+      if (!camera.active || !cameraAvailable()) return;
+      e.preventDefault();
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1;
+      camera.wheelPx += -e.deltaY * unit;
+      clearTimeout(camera.wheelTimer);
+      camera.wheelTimer = window.setTimeout(() => {
+        const delta = camera.wheelPx / CAMERA_TUNING.wheelPxPerZoom;
+        camera.wheelPx = 0;
+        if (delta) cameraZoomTo(map.getZoom() + delta);
+      }, 50);
+    }, { passive: false });
+
+    // Touch: one finger pans, two fingers pinch-zoom + twist-rotate. Taps
+    // must keep working while rotated, so touchstart never prevents default —
+    // only a real movement does (in touchmove).
+    els.map.addEventListener('touchstart', (e) => {
+      if (!cameraAvailable()) return;
+      if (e.touches.length === 2) {
+        const a = e.touches[0];
+        const b = e.touches[1];
+        const mid = { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
+        camera.pinch = {
+          dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+          angle: Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX),
+          bearing: camera.bearing,
+          pitch: camera.pitch,
+          zoomLeaflet: map.getZoom(),
+          mid,
+          anchorLL: screenToLngLat(mid.x, mid.y),
+          took: camera.active
+        };
+        camera.pan = null;
+      } else if (e.touches.length === 1 && camera.active) {
+        const t = e.touches[0];
+        startPanGesture({ x: t.clientX, y: t.clientY });
+      }
+    }, { passive: false });
+
+    els.map.addEventListener('touchmove', (e) => {
+      if (!cameraAvailable() || !e.touches.length) return;
+      if (camera.pinch && e.touches.length === 2) {
+        const a = e.touches[0];
+        const b = e.touches[1];
+        const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+        const angle = Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX);
+        const mid = { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
+        let dAngle = angle - camera.pinch.angle;
+        dAngle = ((dAngle + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+        // Take the gesture over from Leaflet's pinch once a twist intent is
+        // visible; plain pinches stay native until the map is already rotated.
+        if (!camera.pinch.took && !camera.active) {
+          if (Math.abs(dAngle) < 0.09) return;
+          map.touchZoom.disable();
+          enterCameraSync();
+          camera.pinch.took = true;
+          camera.pinch.dist = dist;
+          camera.pinch.angle = angle;
+          camera.pinch.zoomLeaflet = map.getZoom();
+          camera.pinch.bearing = camera.bearing;
+          camera.pinch.anchorLL = screenToLngLat(mid.x, mid.y);
+        }
+        if (!camera.pinch.took) return;
+        e.preventDefault();
+        const ratio = dist / Math.max(1, camera.pinch.dist);
+        const zoom = clampZoom(camera.pinch.zoomLeaflet + Math.log2(Math.max(ratio, 0.05)));
+        const bearing = normalizeBearing(camera.pinch.bearing + (dAngle * 180) / Math.PI);
+        const center = jumpToAnchor(camera.pinch.anchorLL, mid, zoom, bearing, camera.pinch.pitch);
+        map.setView([center.lat, center.lng], zoom, { animate: false });
+        if (Math.hypot(e.touches[0].clientX - camera.pinch.mid.x, e.touches[0].clientY - camera.pinch.mid.y) > 2) markCameraDrag();
+        return;
+      }
+      if (camera.pan && e.touches.length === 1) {
+        e.preventDefault();
+        movePanGesture({ x: e.touches[0].clientX, y: e.touches[0].clientY });
+      }
+    }, { passive: false });
+
+    els.map.addEventListener('touchend', (e) => {
+      if (camera.pinch && e.touches.length < 2) {
+        const remaining = e.touches[0];
+        camera.pinch = null;
+        if (remaining && camera.active) {
+          startPanGesture({ x: remaining.clientX, y: remaining.clientY });
+          camera.pan.startX = remaining.clientX;
+          camera.pan.startY = remaining.clientY;
+        } else if (camera.active) {
+          map.setView(map.getCenter(), snapZoom(map.getZoom()), { animate: false });
+        }
+      }
+      if (camera.pan && (!e.touches || e.touches.length === 0)) endPanGesture();
+    }, { passive: false });
+  }
+
+  function initMapCamera() {
+    if (!glLayer) return;
+    // During GL-driven zoom/fly animations the plugin must not snap the GL
+    // camera back to Leaflet's (already final) state — guard every path that
+    // pushes Leaflet state into the GL map.
+    const originalTransformGL = glLayer._transformGL;
+    glLayer._transformGL = function (gl) {
+      if (camera.suppressSync) return;
+      originalTransformGL.call(this, gl);
+    };
+    const originalPinchZoom = glLayer._pinchZoom;
+    glLayer._pinchZoom = function (e) {
+      if (camera.suppressSync) return;
+      originalPinchZoom.call(this, e);
+    };
+    // Animated Leaflet flights cannot keep the rotated basemap and the
+    // overlays aligned (they CSS-scale the GL canvas) — while rotated they
+    // fly with the GL camera instead. North-up flights stay native.
+    ['flyTo', 'flyToBounds', 'setView'].forEach((name) => {
+      const original = map[name].bind(map);
+      map[name] = function (center, zoom, options) {
+        if (!camera.active || !cameraAvailable()) return original(center, zoom, options);
+        if (name === 'setView' && options && options.animate === false) {
+          return original(center, zoom, options);
+        }
+        let targetCenter = center;
+        let targetZoom = zoom;
+        if (name === 'flyToBounds') {
+          const bounds = L.latLngBounds(center);
+          targetCenter = bounds.getCenter();
+          targetZoom = this.getBoundsZoom(bounds);
+        }
+        return cameraFlyTo(targetCenter, targetZoom != null ? targetZoom : this.getZoom());
+      };
+    });
+    initCameraInput();
+    updateCameraUI();
+  }
 
   const BASEMAP_MODES = ['satellite', 'map'];
   const ESRI_SOURCE_ID = 'wm-esri-imagery';
@@ -1036,6 +1813,8 @@
     basemap.switching = false;
     teardownTreeOverlay();
     document.body.classList.add('is-raster-fallback');
+    // Rotation/tilt needs the GL camera — restore the stock north-up map.
+    resetMapCameraHard();
     updateBasemapUI();
 
     if (glLayer) {
@@ -1090,6 +1869,7 @@
         attributionControl: false
       }).addTo(map);
       maplibreMap = glLayer.getMaplibreMap();
+      initMapCamera();
       window.__WM_DEBUG__ = { map, getGl: () => maplibreMap, basemap };
     } catch (error) {
       glLayer = null;
