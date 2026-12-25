@@ -2194,19 +2194,188 @@
     return document.body.dataset.role === 'driver';
   }
 
+  /* ------------------------------------------------------------------------
+     GPS stabilization: swallow stationary jitter, follow real movement
+     ------------------------------------------------------------------------ */
+
+  // Phones keep producing fixes while stationary, each one a few meters off in
+  // a random direction. Rendering every fix makes pins dance in place and
+  // distances flicker. The stabilizer freezes the reported position inside an
+  // accuracy-proportional deadband and only follows the device once movement is
+  // confirmed — either by the next fix agreeing with it (an outlier never
+  // confirms) or by a decaying offset tracker proving the displacement is
+  // sustained rather than scattered jitter. While frozen, the pin settles a
+  // few decimeters at a time toward a sustained offset, so a short relocation
+  // is picked up silently without ever dancing.
+  const GPS_TUNING = Object.freeze({
+    maxAccuracy: 65,       // m — fixes coarser than this never move the pin
+    deadbandMin: 12,       // m — shifts smaller than this are always jitter
+    deadbandMax: 35,       // m — cap so weak GPS cannot hide real movement
+    deadbandFactor: 1.8,   // deadband ≈ 180% of the reported accuracy radius
+    emaAlpha: 0.15,        // weight of each fix in the sustained-offset tracker
+    sustainedMeters: 5,    // m — tracker offset that proves real relocation
+    settleRate: 0.15,      // fraction of a sustained offset closed per fix
+    settleMinMeters: 0.3,  // m — below this the pin does not move at all
+    settlePublishMeters: 8, // m — settled distance treated as real movement
+    minMovingDeadband: 5,  // m — deadband floor while the device is moving fast
+    betterMargin: 8        // m — recenter immediately on a much better fix
+  });
+
+  function createGpsStabilizer() {
+    const fixed = {
+      has: false,
+      lat: 0,
+      lng: 0,
+      accuracy: Infinity,
+      emaX: 0,
+      emaY: 0,
+      settleTotal: 0,
+      pending: null
+    };
+
+    function reset() {
+      fixed.has = false;
+      fixed.accuracy = Infinity;
+      fixed.emaX = 0;
+      fixed.emaY = 0;
+      fixed.settleTotal = 0;
+      fixed.pending = null;
+    }
+
+    function set(lat, lng, accuracy) {
+      fixed.has = true;
+      fixed.lat = lat;
+      fixed.lng = lng;
+      fixed.accuracy = accuracy;
+      fixed.emaX = 0;
+      fixed.emaY = 0;
+      fixed.settleTotal = 0;
+      fixed.pending = null;
+    }
+
+    function frozen(accepted) {
+      return {
+        accepted: accepted !== false,
+        moved: false,
+        lat: fixed.lat,
+        lng: fixed.lng,
+        accuracy: fixed.accuracy
+      };
+    }
+
+    return {
+      reset,
+      // Returns { accepted, moved, lat, lng, accuracy }: lat/lng are the
+      // stabilized coordinates to display/publish, `moved` is false while the
+      // device is judged stationary. `speed` (m/s, optional) tightens the
+      // deadband while the device is clearly moving so vehicles are followed
+      // almost in real time.
+      accept(lat, lng, accuracy, speed) {
+        const quality = Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : 25;
+        // The first fix always becomes the anchor (even on coarse sources such
+        // as laptop WiFi positioning) so the pin still appears.
+        if (!fixed.has) {
+          set(lat, lng, quality);
+          return { accepted: true, moved: true, lat, lng, accuracy: quality };
+        }
+        if (quality > GPS_TUNING.maxAccuracy) {
+          // Too coarse to trust: keep the previous stabilized position.
+          return frozen(false);
+        }
+        const metersPerLng = 111320 * Math.cos((fixed.lat * Math.PI) / 180);
+        const dx = (lng - fixed.lng) * metersPerLng;
+        const dy = (lat - fixed.lat) * 111320;
+        const dist = Math.hypot(dx, dy);
+        const moving = Number.isFinite(speed) && speed > 0 ? speed : 0;
+        const deadband = Math.max(
+          GPS_TUNING.minMovingDeadband,
+          Math.min(
+            GPS_TUNING.deadbandMax,
+            Math.max(GPS_TUNING.deadbandMin, quality * GPS_TUNING.deadbandFactor)
+          ) / (1 + moving / 8)
+        );
+        // Decaying offset tracker: jitter points in random directions and
+        // cancels out, while a sustained displacement accumulates.
+        fixed.emaX = fixed.emaX * (1 - GPS_TUNING.emaAlpha) + dx * GPS_TUNING.emaAlpha;
+        fixed.emaY = fixed.emaY * (1 - GPS_TUNING.emaAlpha) + dy * GPS_TUNING.emaAlpha;
+        const muchBetter = fixed.accuracy - quality >= GPS_TUNING.betterMargin;
+
+        if (dist > deadband) {
+          if (muchBetter) {
+            set(lat, lng, quality);
+            return { accepted: true, moved: true, lat, lng, accuracy: quality };
+          }
+          // Confirm before following: real movement is either echoed by the
+          // next fix landing near it, or keeps progressing away from the pin.
+          // An outlier does neither — the next fix returns toward the pin.
+          if (fixed.pending) {
+            const confirmDist = Math.hypot(
+              (lng - fixed.pending.lng) * metersPerLng,
+              (lat - fixed.pending.lat) * 111320
+            );
+            if (confirmDist <= fixed.pending.deadband || dist > fixed.pending.distFromPin) {
+              set(lat, lng, quality);
+              return { accepted: true, moved: true, lat, lng, accuracy: quality };
+            }
+            fixed.pending = { lat, lng, deadband, distFromPin: dist };
+            return frozen();
+          }
+          fixed.pending = { lat, lng, deadband, distFromPin: dist };
+          return frozen();
+        }
+
+        // Back inside the deadband: the pending jump was jitter, drop it.
+        fixed.pending = null;
+
+        // Stationary jitter unless the offset tracker says the displacement is
+        // sustained (short real relocation or slow drift).
+        const sustained = Math.hypot(fixed.emaX, fixed.emaY) >= GPS_TUNING.sustainedMeters;
+        if (muchBetter) {
+          set(lat, lng, quality);
+          return { accepted: true, moved: true, lat, lng, accuracy: quality };
+        }
+        if (sustained) {
+          const settledLat = fixed.lat + (lat - fixed.lat) * GPS_TUNING.settleRate;
+          const settledLng = fixed.lng + (lng - fixed.lng) * GPS_TUNING.settleRate;
+          const settledDist = Math.hypot(
+            (settledLng - fixed.lng) * metersPerLng,
+            (settledLat - fixed.lat) * 111320
+          );
+          if (settledDist >= GPS_TUNING.settleMinMeters) {
+            fixed.lat = settledLat;
+            fixed.lng = settledLng;
+            fixed.settleTotal += settledDist;
+          }
+          if (fixed.settleTotal >= GPS_TUNING.settlePublishMeters) {
+            // The device has quietly relocated: surface it as movement.
+            fixed.settleTotal = 0;
+            fixed.pending = null;
+            return { accepted: true, moved: true, lat: fixed.lat, lng: fixed.lng, accuracy: quality };
+          }
+        }
+        return frozen();
+      }
+    };
+  }
+
+  const passengerStabilizer = createGpsStabilizer();
+
   function parsePosition(position) {
     const coords = (position && position.coords) || {};
     const lat = Number(coords.latitude);
     const lng = Number(coords.longitude);
     const accuracy = Number(coords.accuracy);
+    const speed = Number(coords.speed);
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
     return {
       latlng: L.latLng(lat, lng),
-      accuracy: Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null
+      accuracy: Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null,
+      speed: Number.isFinite(speed) && speed >= 0 ? speed : null
     };
   }
 
   function stopUserLocationWatch() {
+    passengerStabilizer.reset();
     if (state.locationWatchId === null) return;
     try {
       navigator.geolocation.clearWatch(state.locationWatchId);
@@ -2331,11 +2500,20 @@
     const fix = parsePosition(position);
     if (!fix) return;
     state.locationWatchErrorShown = false;
-    state.userLatLng = fix.latlng;
+    // Stabilize first: the pin stays frozen while the device is stationary and
+    // listeners (bus distances) receive the same settled position.
+    const stabilized = passengerStabilizer.accept(fix.latlng.lat, fix.latlng.lng, fix.accuracy, fix.speed);
+    const displayLatLng = L.latLng(stabilized.lat, stabilized.lng);
     state.lastLocationAt = Date.now();
-    updatePassengerMarker(fix.latlng, fix.accuracy);
-    notifyUserLocation(fix.latlng, fix.accuracy);
-    followUserLocation(fix.latlng);
+    // The marker/ring refresh every fix, but the pin itself only moves when the
+    // stabilizer reports real movement (or settles after a small relocation).
+    updatePassengerMarker(displayLatLng, fix.accuracy);
+    const displaced = state.userLatLng ? state.userLatLng.distanceTo(displayLatLng) : Infinity;
+    if (stabilized.moved || !state.userLatLng || displaced >= 5) {
+      state.userLatLng = displayLatLng;
+      notifyUserLocation(displayLatLng, fix.accuracy);
+    }
+    followUserLocation(state.userLatLng);
   }
 
   function handleLiveLocationError(error) {
@@ -3646,6 +3824,7 @@
     showToast,
     hideToast,
     formatDistance,
+    createGpsStabilizer,
     clearMode,
     hideTopResults,
     prefersReducedMotion,

@@ -116,6 +116,7 @@
     heartbeatTimer: null,
     throttleTimer: null,
     lastFix: null,
+    stableFix: null,
     fixAt: 0,
     lastSentAt: 0,
     inFlight: false,
@@ -1103,6 +1104,25 @@
     };
   }
 
+  // Shared GPS stabilizer (same algorithm as the passenger pin in app.js):
+  // freezes the published bus position while the phone is stationary and only
+  // publishes again when the device truly moves.
+  const driverStabilizer = typeof bridge.createGpsStabilizer === 'function'
+    ? bridge.createGpsStabilizer()
+    : null;
+
+  function stabilizeFix(fix) {
+    if (!driverStabilizer) return { accepted: true, moved: true, fix };
+    // fixFromPosition reports speed in km/h; the stabilizer expects m/s.
+    const speedMs = fix.speed === null || fix.speed === undefined ? null : fix.speed / 3.6;
+    const result = driverStabilizer.accept(fix.lat, fix.lng, fix.accuracy, speedMs);
+    return {
+      accepted: result.accepted,
+      moved: result.moved,
+      fix: { ...fix, lat: result.lat, lng: result.lng }
+    };
+  }
+
   function getCurrentFix() {
     return new Promise((resolve, reject) => {
       try {
@@ -1253,6 +1273,7 @@
      ------------------------------------------------------------------------ */
 
   function stopWatching() {
+    if (driverStabilizer) driverStabilizer.reset();
     if (travel.watchId !== null) {
       try {
         navigator.geolocation.clearWatch(travel.watchId);
@@ -1279,6 +1300,7 @@
     travel.inFlight = false;
     travel.pendingFix = null;
     travel.lastFix = null;
+    travel.stableFix = null;
     travel.fixAt = 0;
     travel.lastSentAt = 0;
     travel.error = '';
@@ -1300,7 +1322,9 @@
     }
     travel.heartbeatTimer = window.setInterval(() => {
       if (!travel.active || !travel.lastFix || travel.inFlight) return;
-      if (Date.now() - travel.lastSentAt >= HEARTBEAT_MS) pushLocation(travel.lastFix);
+      if (Date.now() - travel.lastSentAt >= HEARTBEAT_MS) {
+        pushLocation(travel.stableFix || travel.lastFix);
+      }
     }, 3000);
   }
 
@@ -1312,26 +1336,34 @@
     } catch (error) {
       return;
     }
-    travel.lastFix = fix;
+    const stable = stabilizeFix(fix);
+    travel.lastFix = fix; // raw fix keeps the true speed/accuracy for the facts panel
     travel.fixAt = Date.now();
-    rememberDriverFix(fix);
+    if (stable.accepted) {
+      travel.stableFix = stable.fix;
+      rememberDriverFix(stable.fix);
+    }
     if (travel.error) travel.error = '';
 
-    const now = Date.now();
-    const wait = THROTTLE_MS - (now - travel.lastSentAt);
-    if (wait <= 0 && !travel.inFlight) {
-      travel.pendingFix = null;
-      pushLocation(fix);
-    } else {
-      travel.pendingFix = fix;
-      if (travel.throttleTimer === null) {
-        travel.throttleTimer = window.setTimeout(() => {
-          travel.throttleTimer = null;
-          if (!travel.active || travel.inFlight) return;
-          const pending = travel.pendingFix || travel.lastFix;
-          travel.pendingFix = null;
-          if (pending) pushLocation(pending);
-        }, Math.max(200, wait > 0 ? wait : 1200));
+    // Publish only real movement: stationary jitter is swallowed, so the bus
+    // pin stays put. The heartbeat keeps a parked bus alive unchanged.
+    if (stable.accepted && stable.moved) {
+      const now = Date.now();
+      const wait = THROTTLE_MS - (now - travel.lastSentAt);
+      if (wait <= 0 && !travel.inFlight) {
+        travel.pendingFix = null;
+        pushLocation(travel.stableFix);
+      } else {
+        travel.pendingFix = travel.stableFix;
+        if (travel.throttleTimer === null) {
+          travel.throttleTimer = window.setTimeout(() => {
+            travel.throttleTimer = null;
+            if (!travel.active || travel.inFlight) return;
+            const pending = travel.pendingFix || travel.stableFix;
+            travel.pendingFix = null;
+            if (pending) pushLocation(pending);
+          }, Math.max(200, wait > 0 ? wait : 1200));
+        }
       }
     }
     renderDriverView();
@@ -1352,7 +1384,7 @@
 
   function handleTravelLost(error) {
     stopWatching();
-    rememberDriverFix(travel.lastFix);
+    rememberDriverFix(travel.stableFix || travel.lastFix);
     travel.active = false;
     travel.pendingFix = null;
     travel.lastFix = null;
@@ -1421,15 +1453,18 @@
 
     try {
       const fix = await getCurrentFix();
-      const updated = await Backend.setTravel(true, fix);
+      const stable = stabilizeFix(fix);
+      const publishFix = stable.accepted ? stable.fix : fix;
+      const updated = await Backend.setTravel(true, publishFix);
       if (!state.user) return;
       if (updated) state.user = updated;
       else state.user = { ...state.user, travelActive: true };
       travel.active = true;
       travel.starting = false;
       travel.lastFix = fix;
+      travel.stableFix = publishFix;
       travel.fixAt = Date.now();
-      rememberDriverFix(fix);
+      rememberDriverFix(publishFix);
       travel.lastSentAt = Date.now(); // the start request already delivered this first fix
       travel.pendingFix = null;
       travel.error = '';
@@ -1492,10 +1527,12 @@
     getCurrentFix()
       .then((fix) => {
         if (!travel.active) return;
+        const stable = stabilizeFix(fix);
         travel.lastFix = fix;
         travel.fixAt = Date.now();
-        rememberDriverFix(fix);
-        pushLocation(fix);
+        travel.stableFix = stable.accepted ? stable.fix : fix;
+        rememberDriverFix(travel.stableFix);
+        pushLocation(travel.stableFix);
         renderDriverView();
       })
       .catch((error) => {
@@ -1637,7 +1674,7 @@
       els.travelSpeed.textContent = formatSpeed(fix.speed);
       els.travelAccuracy.textContent = formatAccuracy(fix.accuracy);
       els.travelUpdated.textContent = formatRelative(travel.fixAt);
-      els.travelPosition.textContent = formatCoords(fix);
+      els.travelPosition.textContent = formatCoords(travel.stableFix || fix);
     }
 
     const button = els.travelToggle;
