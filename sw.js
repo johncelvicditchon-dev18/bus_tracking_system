@@ -7,7 +7,7 @@
 'use strict';
 
 const CACHE_PREFIX = 'waypoint-pwa-';
-const CACHE_VERSION = 'v9';
+const CACHE_VERSION = 'v10';
 const STATIC_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}-static`;
 const PAGE_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}-pages`;
 const OFFLINE_URL = new URL('./pages/offline.html', self.registration.scope).href;
