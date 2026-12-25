@@ -2327,7 +2327,7 @@ body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
   overflow: hidden;
 }
 
-.popup-description {
+.waypoint-popup .popup-description {
   margin: 5px 0 0;
   color: var(--muted);
   font-size: 12px;
