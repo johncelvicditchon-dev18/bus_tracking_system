@@ -465,6 +465,26 @@
             </button>
           </div>
 
+          <section id="passenger-location" class="passenger-location" data-state="locating" aria-label="Your live location">
+            <span class="passenger-location-icon" aria-hidden="true">
+              <svg class="icon"><use href="#i-locate"></use></svg>
+            </span>
+            <div class="passenger-location-copy">
+              <div class="passenger-location-head">
+                <strong>Your live location</strong>
+                <span id="passenger-location-chip" class="passenger-location-chip">
+                  <span class="passenger-location-chip-dot" aria-hidden="true"></span>
+                  <span id="passenger-location-chip-text">Locating</span>
+                </span>
+              </div>
+              <span id="passenger-location-coords" class="passenger-location-coords">Finding your position…</span>
+              <span id="passenger-location-meta" class="passenger-location-meta">Using your device's GPS</span>
+            </div>
+            <button type="button" id="passenger-location-center" class="icon-button icon-button--sm passenger-location-center" aria-label="Center on my live location" title="Center on my live location">
+              <svg class="icon" aria-hidden="true"><use href="#i-crosshair"></use></svg>
+            </button>
+          </section>
+
           <div id="buses-list" class="buses-list" role="list" aria-label="Running buses"></div>
 
           <div id="buses-empty" class="buses-empty" hidden>

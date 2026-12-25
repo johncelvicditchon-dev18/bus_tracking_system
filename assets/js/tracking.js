@@ -43,6 +43,11 @@
     livePillLabel: $('#live-pill-label'),
     busesSummary: $('#buses-summary'),
     busesRefresh: $('#buses-refresh'),
+    passengerLocation: $('#passenger-location'),
+    passengerLocationChipText: $('#passenger-location-chip-text'),
+    passengerLocationCoords: $('#passenger-location-coords'),
+    passengerLocationMeta: $('#passenger-location-meta'),
+    passengerLocationCenter: $('#passenger-location-center'),
     busesList: $('#buses-list'),
     busesEmpty: $('#buses-empty'),
     busesEmptyRefresh: $('#buses-empty-refresh'),
@@ -95,6 +100,8 @@
     driverLocation: null,
     driverOffMarker: null,
     driverOffPopup: null,
+    passengerLocation: null,
+    passengerLocationError: null,
     panelOpen: false,
     liveStarted: false,
     busUnsubscribe: null,
@@ -277,6 +284,7 @@
       renderDriverView();
     } else {
       hideDriverOffTravelMarker();
+      renderPassengerLocation();
       renderBusList();
       renderDriverList();
       updatePassengerSummary();
@@ -293,6 +301,9 @@
     els.accountChip.hidden = !state.user;
     els.busesBtn.hidden = !state.user;
 
+    state.passengerLocation = null;
+    state.passengerLocationError = null;
+
     if (!state.user) {
       if (previous) {
         stopTravelSession();
@@ -303,6 +314,7 @@
         hideDriverOffTravelMarker();
         state.driverLocation = null;
       }
+      renderPassengerLocation();
       return;
     }
 
@@ -479,6 +491,9 @@
     });
     if (isDriver() && travel.active && travel.fixAt) {
       els.travelUpdated.textContent = formatRelative(travel.fixAt, now);
+    }
+    if (isPassenger() && state.passengerLocation) {
+      renderPassengerLocation(now);
     }
   }
 
@@ -812,6 +827,105 @@
     } else {
       els.busesSummary.textContent = count === 1 ? '1 bus on the road' : `${count} buses on the road`;
     }
+  }
+
+  /* ------------------------------------------------------------------------
+     Passenger view: live device location (real-time GPS)
+     ------------------------------------------------------------------------ */
+
+  function passengerLocationErrorMessage(code) {
+    if (code === 1) return 'Location permission denied';
+    if (code === 2) return 'Location unavailable';
+    if (code === 3) return 'Location request timed out';
+    return 'Location unavailable';
+  }
+
+  function renderPassengerLocation(now = Date.now()) {
+    if (!els.passengerLocation) return;
+    const root = els.passengerLocation;
+    const loc = state.passengerLocation;
+
+    if (loc) {
+      root.dataset.state = 'live';
+      if (els.passengerLocationChipText) els.passengerLocationChipText.textContent = 'Live';
+      if (els.passengerLocationCoords) {
+        els.passengerLocationCoords.textContent = `${Number(loc.lat).toFixed(5)}, ${Number(loc.lng).toFixed(5)}`;
+      }
+      if (els.passengerLocationMeta) {
+        const accuracy =
+          loc.accuracy === null || loc.accuracy === undefined || !Number.isFinite(Number(loc.accuracy))
+            ? 'Accuracy —'
+            : `Accuracy ${formatAccuracy(loc.accuracy)}`;
+        els.passengerLocationMeta.textContent = `${accuracy} · Updated ${formatRelative(loc.updatedAt, now)}`;
+      }
+      return;
+    }
+
+    if (state.passengerLocationError) {
+      root.dataset.state = 'error';
+      if (els.passengerLocationChipText) els.passengerLocationChipText.textContent = 'Off';
+      if (els.passengerLocationCoords) els.passengerLocationCoords.textContent = state.passengerLocationError.message;
+      if (els.passengerLocationMeta) els.passengerLocationMeta.textContent = state.passengerLocationError.hint;
+      return;
+    }
+
+    root.dataset.state = 'locating';
+    if (els.passengerLocationChipText) els.passengerLocationChipText.textContent = 'Locating';
+    if (els.passengerLocationCoords) els.passengerLocationCoords.textContent = 'Finding your position…';
+    if (els.passengerLocationMeta) els.passengerLocationMeta.textContent = "Using your device's GPS";
+  }
+
+  function handlePassengerLocation(detail) {
+    if (!isPassenger() || !detail) return;
+    const lat = Number(detail.lat);
+    const lng = Number(detail.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return;
+    const rawAccuracy = detail.accuracy;
+    const accuracy = rawAccuracy === null || rawAccuracy === undefined || rawAccuracy === '' ? null : Number(rawAccuracy);
+    state.passengerLocation = {
+      lat,
+      lng,
+      accuracy: Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null,
+      updatedAt: Date.now()
+    };
+    state.passengerLocationError = null;
+    renderPassengerLocation();
+  }
+
+  function handlePassengerLocationError(detail) {
+    if (!isPassenger()) return;
+    const code = detail && typeof detail.code === 'number' ? detail.code : -1;
+    if (code === 1) {
+      state.passengerLocation = null;
+      state.passengerLocationError = {
+        message: 'Location permission denied',
+        hint: 'Allow location access in your browser settings, then tap the target button.'
+      };
+      renderPassengerLocation();
+      return;
+    }
+    // Timeouts or temporarily unavailable GPS: keep showing the last live fix.
+    // The watch keeps retrying, so only surface an error when nothing is known yet.
+    if (state.passengerLocation) return;
+    state.passengerLocationError = {
+      message: passengerLocationErrorMessage(code),
+      hint: 'Tap the target button to try again.'
+    };
+    renderPassengerLocation();
+  }
+
+  function centerOnPassengerLocation() {
+    if (!isPassenger()) return;
+    if (state.passengerLocation) {
+      bridge.focusUserLocation(
+        { lat: state.passengerLocation.lat, lng: state.passengerLocation.lng },
+        { animate: true, follow: true }
+      );
+      return;
+    }
+    state.passengerLocationError = null;
+    renderPassengerLocation();
+    if (typeof bridge.locateUser === 'function') bridge.locateUser();
   }
 
   /* ------------------------------------------------------------------------
@@ -1709,10 +1823,23 @@
 
   if (typeof bridge.onUserLocation === 'function') {
     bridge.onUserLocation((detail) => {
-      if (!isDriver() || !state.user) return;
-      rememberDriverFix(detail);
-      syncDriverOffTravelMarker();
+      if (!state.user) return;
+      if (isDriver()) {
+        rememberDriverFix(detail);
+        syncDriverOffTravelMarker();
+        return;
+      }
+      handlePassengerLocation(detail);
     });
+  }
+  if (typeof bridge.onUserLocationError === 'function') {
+    bridge.onUserLocationError((detail) => {
+      if (!state.user) return;
+      if (isPassenger()) handlePassengerLocationError(detail);
+    });
+  }
+  if (els.passengerLocationCenter) {
+    els.passengerLocationCenter.addEventListener('click', centerOnPassengerLocation);
   }
 
   els.accountChip.addEventListener('click', togglePanel);
@@ -1802,6 +1929,8 @@
       panelOpen: state.panelOpen,
       driverLocation: state.driverLocation ? { ...state.driverLocation } : null,
       offTravelMarker: Boolean(state.driverOffMarker),
+      passengerLocation: state.passengerLocation ? { ...state.passengerLocation } : null,
+      passengerLocationError: state.passengerLocationError ? { ...state.passengerLocationError } : null,
       travel: {
         active: travel.active,
         starting: travel.starting,

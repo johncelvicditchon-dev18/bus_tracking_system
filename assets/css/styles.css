@@ -765,6 +765,7 @@ body[data-role="guest"] .leaflet-control-container {
   border-radius: 50%;
   background: #2563eb;
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+  animation: liveBlink 1.8s ease-in-out infinite;
 }
 
 .leaflet-tooltip-top.user-location-tooltip::before {
@@ -3308,6 +3309,150 @@ body[data-role="driver"] .role-dot {
   font-size: 12px;
   font-weight: 600;
   line-height: 1.35;
+}
+
+/* Passenger live location card: real-time device position above the bus list */
+.passenger-location {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 11px;
+  padding: 10px 10px 10px 12px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
+  border: 1px solid #e1e9f4;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.passenger-location[data-state="live"] {
+  background: linear-gradient(180deg, #f8fdff 0%, #eff8ff 100%);
+  border-color: #cfe5fb;
+}
+
+.passenger-location[data-state="error"] {
+  background: #fff8f8;
+  border-color: #fbd9db;
+}
+
+.passenger-location-icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: linear-gradient(150deg, #3b82f6, #1d4ed8);
+  color: #ffffff;
+  box-shadow: 0 5px 12px rgba(37, 99, 235, 0.24);
+}
+
+.passenger-location-icon .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.passenger-location[data-state="error"] .passenger-location-icon {
+  background: linear-gradient(150deg, #94a3b8, #64748b);
+  box-shadow: 0 5px 12px rgba(100, 116, 139, 0.2);
+}
+
+.passenger-location-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.passenger-location-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.passenger-location-head strong {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+
+.passenger-location-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 7px 0 6px;
+  border-radius: 999px;
+  background: #eff6ff;
+  border: 1px solid #cfe2fb;
+  color: #1d4ed8;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.passenger-location-chip-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.passenger-location[data-state="locating"] .passenger-location-chip-dot {
+  animation: liveBlink 1.1s ease-in-out infinite;
+}
+
+.passenger-location[data-state="live"] .passenger-location-chip {
+  background: #ecfdf5;
+  border-color: #b8ecd9;
+  color: #0b7d5f;
+}
+
+.passenger-location[data-state="live"] .passenger-location-chip-dot {
+  background: #10b981;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.18);
+  animation: liveBlink 1.8s ease-in-out infinite;
+}
+
+.passenger-location[data-state="error"] .passenger-location-chip {
+  background: #fff1f2;
+  border-color: #fecdd3;
+  color: #be123c;
+}
+
+.passenger-location[data-state="error"] .passenger-location-chip-dot {
+  background: #e11d48;
+}
+
+.passenger-location-coords {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #334155;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.passenger-location-meta {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.passenger-location-center {
+  flex: none;
 }
 
 .icon-button--sm {

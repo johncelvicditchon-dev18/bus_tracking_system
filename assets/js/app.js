@@ -1384,7 +1384,14 @@
     userMarker: null,
     userAccuracy: null,
     userLatLng: null,
+    userAccuracyValue: null,
+    userPopupUpdate: null,
+    lastLocationAt: 0,
+    locationWatchId: null,
+    locationWatchErrorShown: false,
+    followUserLocation: false,
     locationListeners: [],
+    locationErrorListeners: [],
     pinCounter: 0,
     pins: new Map(),
     toastTimer: null,
@@ -1476,8 +1483,9 @@
   }
 
   function formatAccuracy(meters) {
+    if (meters === null || meters === undefined || meters === '') return 'Accuracy unavailable';
     const value = Number(meters);
-    if (!Number.isFinite(value)) return 'Accuracy unavailable';
+    if (!Number.isFinite(value) || value < 0) return 'Accuracy unavailable';
     if (value >= 1000) return `Accurate to about ±${(value / 1000).toFixed(1)} km`;
     return `Accurate to about ±${Math.max(1, Math.round(value))} m`;
   }
@@ -2057,17 +2065,19 @@
     });
   }
 
-  function buildUserPopup(latlng, accuracy) {
-    const point = pointFromLatLng(latlng, {
-      label: coordinateText(latlng),
-      typeLabel: 'Current location',
-      source: 'location'
-    });
-    return buildPopupContent({
+  function createUserPopup(latlng, accuracy) {
+    let current = { latlng, accuracy };
+    const currentPoint = () =>
+      pointFromLatLng(current.latlng, {
+        label: coordinateText(current.latlng),
+        typeLabel: 'Current location',
+        source: 'location'
+      });
+    const card = buildPopupContent({
       eyebrow: 'Your location',
       eyebrowIcon: 'locate',
       title: 'You are here',
-      description: `${formatAccuracy(accuracy)}. This point comes directly from your browser.`,
+      description: `${formatAccuracy(accuracy)}. Live GPS from your browser, updated automatically.`,
       latlng,
       actions: [
         {
@@ -2078,7 +2088,7 @@
           title: 'Directions from here',
           onClick: () => {
             map.closePopup();
-            openDirections({ origin: point });
+            openDirections({ origin: currentPoint() });
           }
         },
         {
@@ -2086,10 +2096,27 @@
           variant: 'secondary icon',
           ariaLabel: 'Copy coordinates',
           title: 'Copy coordinates',
-          onClick: () => copyCoordinates(latlng)
+          onClick: () => copyCoordinates(current.latlng)
         }
       ]
     });
+    const description = card.querySelector('.popup-description');
+    const coordValues = card.querySelectorAll('.coord-value');
+
+    // Update text in place so an open popup is never torn down while the
+    // passenger is reading it or tapping its buttons as GPS fixes stream in.
+    function update(nextLatlng, nextAccuracy) {
+      current = { latlng: nextLatlng, accuracy: nextAccuracy };
+      if (description) {
+        description.textContent = `${formatAccuracy(nextAccuracy)}. Live GPS from your browser, updated automatically.`;
+      }
+      if (coordValues.length >= 2) {
+        coordValues[0].textContent = nextLatlng.lat.toFixed(6);
+        coordValues[1].textContent = nextLatlng.lng.toFixed(6);
+      }
+    }
+
+    return { card, update };
   }
 
   /* ------------------------------------------------------------------------
@@ -2162,16 +2189,196 @@
     );
   }
 
+  function isDriverSession() {
+    return document.body.dataset.role === 'driver';
+  }
+
+  function parsePosition(position) {
+    const coords = (position && position.coords) || {};
+    const lat = Number(coords.latitude);
+    const lng = Number(coords.longitude);
+    const accuracy = Number(coords.accuracy);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+    return {
+      latlng: L.latLng(lat, lng),
+      accuracy: Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null
+    };
+  }
+
+  function stopUserLocationWatch() {
+    if (state.locationWatchId === null) return;
+    try {
+      navigator.geolocation.clearWatch(state.locationWatchId);
+    } catch (error) {
+      // ignore clearWatch errors
+    }
+    state.locationWatchId = null;
+  }
+
+  function startUserLocationWatch() {
+    if (state.locationWatchId !== null || isDriverSession()) return;
+    if (!('geolocation' in navigator) || !window.isSecureContext) return;
+    try {
+      state.locationWatchId = navigator.geolocation.watchPosition(
+        handleLiveLocationUpdate,
+        handleLiveLocationError,
+        { enableHighAccuracy: true, timeout: 20000, maximumAge: 2000 }
+      );
+    } catch (error) {
+      state.locationWatchId = null;
+    }
+  }
+
+  function updatePassengerMarker(latlng, accuracy) {
+    if (isDriverSession()) {
+      if (state.userMarker) {
+        map.removeLayer(state.userMarker);
+        state.userMarker = null;
+      }
+      if (state.userAccuracy) {
+        layers.accuracy.removeLayer(state.userAccuracy);
+        state.userAccuracy = null;
+      }
+      state.userAccuracyValue = null;
+      state.userPopupUpdate = null;
+      return;
+    }
+
+    state.userAccuracyValue = Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null;
+
+    if (!state.userMarker) {
+      state.userMarker = L.marker(latlng, {
+        icon: createUserMarkerIcon(),
+        title: 'Your current location',
+        alt: 'Your current location',
+        zIndexOffset: 1000,
+        keyboard: true,
+        riseOnHover: true
+      }).addTo(map);
+      const markerEl = state.userMarker.getElement();
+      if (markerEl) markerEl.setAttribute('aria-label', 'Your current location');
+    } else {
+      state.userMarker.setLatLng(latlng);
+      // Keep an open popup anchored to the marker as live fixes arrive.
+      if (state.userMarker.isPopupOpen()) {
+        const openPopup = state.userMarker.getPopup();
+        if (openPopup) openPopup.setLatLng(latlng);
+      }
+    }
+
+    if (state.userAccuracyValue !== null && state.userAccuracyValue > 0) {
+      if (!state.userAccuracy) {
+        state.userAccuracy = L.circle(latlng, {
+          radius: state.userAccuracyValue,
+          color: '#2563eb',
+          weight: 1.5,
+          opacity: 0.55,
+          fillColor: '#3b82f6',
+          fillOpacity: 0.1,
+          className: 'user-accuracy-ring',
+          interactive: false
+        }).addTo(layers.accuracy);
+      } else {
+        state.userAccuracy.setLatLng(latlng).setRadius(state.userAccuracyValue);
+      }
+    } else if (state.userAccuracy) {
+      layers.accuracy.removeLayer(state.userAccuracy);
+      state.userAccuracy = null;
+    }
+
+    if (!state.userMarker.getTooltip()) {
+      state.userMarker.bindTooltip(
+        '<span class="user-location-label-dot" aria-hidden="true"></span><span>YOU ARE HERE</span>',
+        {
+          permanent: true,
+          direction: 'top',
+          offset: [0, -80],
+          className: 'user-location-tooltip',
+          opacity: 1
+        }
+      );
+    }
+
+    if (state.userPopupUpdate) {
+      state.userPopupUpdate(latlng, accuracy);
+    } else {
+      const popup = createUserPopup(latlng, accuracy);
+      state.userPopupUpdate = popup.update;
+      attachPopup(state.userMarker, popup.card);
+    }
+
+    els.locateBtn.classList.add('has-location');
+    els.locateBtn.dataset.tooltip = 'Center on me';
+    els.locateBtn.title = 'Center on my current location';
+    els.locateBtn.setAttribute('aria-label', 'Center on my current location');
+  }
+
+  function followUserLocation(latlng) {
+    if (!state.followUserLocation || state.mode) return;
+    if (document.body.classList.contains('directions-open')) return;
+    const targetZoom = map.getZoom();
+    const target = locationViewTarget(latlng, targetZoom);
+    if (map.getCenter().distanceTo(target) < 0.5) return;
+    map.panTo(target, { animate: !prefersReducedMotion, duration: 0.45 });
+  }
+
+  function handleLiveLocationUpdate(position) {
+    if (isDriverSession()) {
+      stopUserLocationWatch();
+      return;
+    }
+    const fix = parsePosition(position);
+    if (!fix) return;
+    state.locationWatchErrorShown = false;
+    state.userLatLng = fix.latlng;
+    state.lastLocationAt = Date.now();
+    updatePassengerMarker(fix.latlng, fix.accuracy);
+    notifyUserLocation(fix.latlng, fix.accuracy);
+    followUserLocation(fix.latlng);
+  }
+
+  function handleLiveLocationError(error) {
+    if (isDriverSession()) return;
+    const code = error && typeof error.code === 'number' ? error.code : -1;
+    if (code !== 1) return; // Timeouts/unavailability: watchPosition keeps trying.
+    stopUserLocationWatch();
+    // Permission was revoked mid-session: drop the stale live marker and stop following.
+    if (state.userMarker) {
+      map.removeLayer(state.userMarker);
+      state.userMarker = null;
+    }
+    if (state.userAccuracy) {
+      layers.accuracy.removeLayer(state.userAccuracy);
+      state.userAccuracy = null;
+    }
+    state.userAccuracyValue = null;
+    state.userPopupUpdate = null;
+    state.userLatLng = null;
+    state.lastLocationAt = 0;
+    state.followUserLocation = false;
+    els.locateBtn.classList.remove('has-location');
+    els.locateBtn.dataset.tooltip = 'Center on me';
+    els.locateBtn.title = 'Show my current location';
+    setLocatingUI(false);
+    notifyUserLocationError(error);
+    if (!state.locationWatchErrorShown) {
+      state.locationWatchErrorShown = true;
+      showToast('Location access was lost. Live location has stopped.', 'error');
+    }
+  }
+
   function locateUser(options) {
     if (state.locating) return;
     const auto = Boolean(options && options.auto === true);
 
     if (!('geolocation' in navigator)) {
+      notifyUserLocationError({ code: -1, message: 'This browser does not support location detection.' });
       if (!auto) showToast('This browser does not support location detection.', 'error');
       return;
     }
 
     if (!window.isSecureContext) {
+      notifyUserLocationError({ code: -1, message: 'Location needs a secure connection (HTTPS).' });
       if (!auto) showToast('Location needs a secure connection. Open this page over HTTPS or localhost and try again.', 'error');
       return;
     }
@@ -2189,6 +2396,7 @@
       );
     } catch (error) {
       setLocatingUI(false);
+      notifyUserLocationError({ code: -1, message: 'Your location could not be requested.' });
       if (!auto) showToast('Your location could not be requested. Please try again.', 'error');
     }
   }
@@ -2231,6 +2439,7 @@
       // Opening the account panel brings an already-known position back into
       // the visible part of the map (passenger pin or driver OFF TRAVEL marker).
       if (state.userLatLng) {
+        state.followUserLocation = !isDriverSession();
         focusUserLocation(state.userLatLng, true);
       }
       return;
@@ -2254,89 +2463,48 @@
     });
   }
 
+  function notifyUserLocationError(error) {
+    const code = error && typeof error.code === 'number' ? error.code : -1;
+    const detail = {
+      code,
+      message: (error && error.message) || ''
+    };
+    state.locationErrorListeners.slice().forEach((listener) => {
+      try {
+        listener(detail);
+      } catch (error) {
+        // A listener failure must never break the map's own locate flow.
+      }
+    });
+  }
+
   function handleLocationSuccess(position, options) {
     const auto = Boolean(options && options.auto === true);
     setLocatingUI(false);
-    const coords = (position && position.coords) || {};
-    const lat = Number(coords.latitude);
-    const lng = Number(coords.longitude);
-    const accuracy = Number(coords.accuracy);
-
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    const fix = parsePosition(position);
+    if (!fix) {
       if (!auto) showToast('Your browser returned an invalid location. Please try again.', 'error');
       return;
     }
 
-    const latlng = L.latLng(lat, lng);
+    const { latlng, accuracy } = fix;
     state.userLatLng = latlng;
+    state.lastLocationAt = Date.now();
+    state.locationWatchErrorShown = false;
     state.focusToken += 1;
     map.closePopup();
 
-    // Drivers use the live red bus marker as their map presence. Never add the
-    // blue passenger-style "YOU ARE HERE!" marker or accuracy ring for them.
-    const isDriverSession = document.body.dataset.role === 'driver';
-
-    if (isDriverSession) {
-      if (state.userMarker) {
-        map.removeLayer(state.userMarker);
-        state.userMarker = null;
-      }
-      if (state.userAccuracy) {
-        layers.accuracy.removeLayer(state.userAccuracy);
-        state.userAccuracy = null;
-      }
+    // Drivers use the live bus / OFF TRAVEL marker as their map presence. Never
+    // add the blue passenger-style "YOU ARE HERE" marker or accuracy ring for them.
+    if (isDriverSession()) {
+      stopUserLocationWatch();
+      updatePassengerMarker(latlng, accuracy);
     } else {
-      if (!state.userMarker) {
-        state.userMarker = L.marker(latlng, {
-          icon: createUserMarkerIcon(),
-          title: 'Your current location',
-          alt: 'Your current location',
-          zIndexOffset: 1000,
-          keyboard: true,
-          riseOnHover: true
-        }).addTo(map);
-      } else {
-        state.userMarker.setLatLng(latlng);
-      }
-
-      if (Number.isFinite(accuracy) && accuracy > 0) {
-        if (!state.userAccuracy) {
-          state.userAccuracy = L.circle(latlng, {
-            radius: accuracy,
-            color: '#2563eb',
-            weight: 1.5,
-            opacity: 0.55,
-            fillColor: '#3b82f6',
-            fillOpacity: 0.1,
-            className: 'user-accuracy-ring',
-            interactive: false
-          }).addTo(layers.accuracy);
-        } else {
-          state.userAccuracy.setLatLng(latlng).setRadius(accuracy);
-        }
-      }
-
-      if (!state.userMarker.getTooltip()) {
-        state.userMarker.bindTooltip(
-          '<span class="user-location-label-dot" aria-hidden="true"></span><span>YOU ARE HERE</span>',
-          {
-            permanent: true,
-            direction: 'top',
-            offset: [0, -80],
-            className: 'user-location-tooltip',
-            opacity: 1
-          }
-        );
-      }
-
-      attachPopup(state.userMarker, buildUserPopup(latlng, accuracy));
-
-      els.locateBtn.classList.add('has-location');
-      els.locateBtn.dataset.tooltip = 'Center on me';
-      els.locateBtn.title = 'Center on my current location';
-      els.locateBtn.setAttribute('aria-label', 'Center on my current location');
+      updatePassengerMarker(latlng, accuracy);
+      startUserLocationWatch();
     }
 
+    state.followUserLocation = !isDriverSession();
     focusUserLocation(latlng, true);
     notifyUserLocation(latlng, accuracy);
 
@@ -2360,6 +2528,7 @@
     } else if (code === 3) {
       message = 'The location request timed out. Please try again.';
     }
+    notifyUserLocationError({ code, message });
     if (auto) {
       const info =
         code === 1
@@ -2590,6 +2759,7 @@
   }
 
   function focusMapOnPoint(point, marker) {
+    state.followUserLocation = false;
     const token = ++state.focusToken;
     let fallbackTimer = null;
 
@@ -2910,6 +3080,7 @@
   }
 
   function openDirections(initial = {}) {
+    state.followUserLocation = false;
     hideTopResults();
     clearMode();
     // Only one side panel is shown at a time; the live-bus panel steps aside.
@@ -3417,12 +3588,17 @@
     L,
     layers,
     autoLocateUser,
+    locateUser,
     onUserLocation(callback) {
       if (typeof callback !== 'function') return () => {};
       state.locationListeners.push(callback);
       if (state.userLatLng) {
         try {
-          callback({ lat: state.userLatLng.lat, lng: state.userLatLng.lng, accuracy: null });
+          callback({
+            lat: state.userLatLng.lat,
+            lng: state.userLatLng.lng,
+            accuracy: state.userAccuracyValue
+          });
         } catch (error) {
           // ignore listener errors
         }
@@ -3431,10 +3607,33 @@
         state.locationListeners = state.locationListeners.filter((listener) => listener !== callback);
       };
     },
+    onUserLocationError(callback) {
+      if (typeof callback !== 'function') return () => {};
+      state.locationErrorListeners.push(callback);
+      return () => {
+        state.locationErrorListeners = state.locationErrorListeners.filter((listener) => listener !== callback);
+      };
+    },
+    getUserLocation() {
+      return {
+        lat: state.userLatLng ? state.userLatLng.lat : null,
+        lng: state.userLatLng ? state.userLatLng.lng : null,
+        accuracy: state.userAccuracyValue,
+        updatedAt: state.lastLocationAt || 0,
+        watching: state.locationWatchId !== null,
+        following: state.followUserLocation
+      };
+    },
+    stopFollowingUserLocation() {
+      state.followUserLocation = false;
+    },
     focusUserLocation(latlng, options) {
       const point = validUserLatLng(latlng);
       if (!point) return;
       state.userLatLng = point;
+      if (options && typeof options.follow === 'boolean') {
+        state.followUserLocation = options.follow && !isDriverSession();
+      }
       focusUserLocation(point, !(options && options.animate === false));
     },
     rememberUserLocation(latlng) {
@@ -3453,6 +3652,10 @@
 
   function init() {
     bindEvents();
+    map.on('dragstart click', () => {
+      state.followUserLocation = false;
+    });
+    window.addEventListener('pagehide', stopUserLocationWatch);
     updateSearchClear();
     syncRouteFieldsFromState();
     renderRouteState();
