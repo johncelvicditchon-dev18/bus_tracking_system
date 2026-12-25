@@ -474,16 +474,32 @@
 
   function createBusIcon(bus) {
     const plate = escapeHtml(bus.plateNumber || 'Bus');
+    const pinShape =
+      'M32 80.5C29.6 77.2 10 53.7 10 31.8 10 18.9 19.8 9 32 9s22 9.9 22 22.8c0 21.9-19.6 45.4-22 48.7Z';
     return L.divIcon({
       className: 'waypoint-div-icon bus-div-icon',
       html:
         '<div class="bus-marker">' +
-        '<svg class="bus-marker-svg" viewBox="0 0 128 96" aria-hidden="true" focusable="false"><use href="#i-bus-3d"></use></svg>' +
+        '<span class="bus-marker-label">' +
+        '<span class="bus-marker-live-dot" aria-hidden="true"></span>' +
         `<span class="bus-marker-plate">${plate}</span>` +
+        '</span>' +
+        '<span class="bus-marker-pulse" aria-hidden="true"></span>' +
+        '<span class="bus-marker-pulse bus-marker-pulse--late" aria-hidden="true"></span>' +
+        '<span class="bus-marker-pin-group" aria-hidden="true">' +
+        '<svg class="bus-marker-pin" viewBox="0 0 64 84" focusable="false">' +
+        `<path d="${pinShape}" fill="url(#passengerPinFill)" stroke="#ffffff" stroke-width="3.2" stroke-linejoin="round"/>` +
+        `<path d="${pinShape}" fill="url(#passengerPinGlow)"/>` +
+        '<circle cx="32" cy="31.8" r="17.6" fill="#ffffff"/>' +
+        '<circle cx="32" cy="31.8" r="17.6" fill="none" stroke="#dbe8ff" stroke-width="1"/>' +
+        '</svg>' +
+        '<svg class="bus-marker-bus" viewBox="0 0 128 96" focusable="false"><use href="#i-bus-3d"></use></svg>' +
+        '</span>' +
+        '<span class="bus-marker-anchor" aria-hidden="true"></span>' +
         '</div>',
-      iconSize: [60, 50],
-      iconAnchor: [30, 44],
-      popupAnchor: [0, -46]
+      iconSize: [64, 88],
+      iconAnchor: [32, 82],
+      popupAnchor: [0, -114]
     });
   }
 

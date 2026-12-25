@@ -1869,14 +1869,16 @@
         '<div class="user-location-marker">' +
         '<span class="user-location-pulse" aria-hidden="true"></span>' +
         '<span class="user-location-pulse user-location-pulse--late" aria-hidden="true"></span>' +
-        '<svg class="user-location-pin" viewBox="0 0 64 84" aria-hidden="true" focusable="false">' +
+        '<span class="user-location-pin-group" aria-hidden="true">' +
+        '<svg class="user-location-pin" viewBox="0 0 64 84" focusable="false">' +
         `<path d="${pinShape}" fill="url(#passengerPinFill)" stroke="#ffffff" stroke-width="3.2" stroke-linejoin="round"/>` +
         `<path d="${pinShape}" fill="url(#passengerPinGlow)"/>` +
         '<circle cx="32" cy="31.8" r="17.6" fill="#ffffff"/>' +
         '<circle cx="32" cy="31.8" r="17.6" fill="none" stroke="#dbe8ff" stroke-width="1"/>' +
         '</svg>' +
-        '<span class="user-location-anchor" aria-hidden="true"></span>' +
         '<img class="user-location-person" src="assets/icons/passenger-location.png" alt="" width="216" height="488" draggable="false">' +
+        '</span>' +
+        '<span class="user-location-anchor" aria-hidden="true"></span>' +
         '</div>',
       iconSize: [64, 88],
       iconAnchor: [32, 82],

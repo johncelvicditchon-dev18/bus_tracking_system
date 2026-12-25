@@ -608,7 +608,8 @@ body[data-role="guest"] .leaflet-control-container {
 
 /* Passenger "You are here" marker: blue location pin with the passenger
    silhouette, a grounded anchor dot and two slow radar rings. */
-.user-location-marker {
+.user-location-marker,
+.bus-marker {
   position: relative;
   width: 64px;
   height: 88px;
@@ -617,41 +618,73 @@ body[data-role="guest"] .leaflet-control-container {
   user-select: none;
 }
 
-.user-location-marker .user-location-pin {
+/* The pin artwork (and whatever sits inside it) lifts on hover; the anchor
+   dot, radar rings and labels stay tied to the exact map point. */
+.user-location-pin-group,
+.bus-marker-pin-group {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: block;
+  transform-origin: 50% 93.18%;
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  will-change: transform;
+}
+
+.leaflet-marker-icon:hover .user-location-pin-group,
+.leaflet-marker-icon:focus-visible .user-location-pin-group,
+.leaflet-marker-icon:hover .bus-marker-pin-group,
+.leaflet-marker-icon:focus-visible .bus-marker-pin-group {
+  transform: translateY(-2px) scale(1.035);
+}
+
+.user-location-pin-group .user-location-pin,
+.bus-marker-pin-group .bus-marker-pin {
   position: absolute;
   top: 0;
   left: 0;
-  z-index: 2;
+  z-index: 0;
   display: block;
   width: 64px;
   height: 84px;
   overflow: visible;
   filter: drop-shadow(0 9px 10px rgba(15, 23, 42, 0.34)) drop-shadow(0 2px 3px rgba(15, 23, 42, 0.24));
-  transform-origin: 50% 97%;
-  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), filter 0.2s ease;
-  will-change: transform;
+  transition: filter 0.2s ease;
 }
 
 .leaflet-marker-icon:hover .user-location-pin,
-.leaflet-marker-icon:focus-visible .user-location-pin {
-  transform: translateY(-2px) scale(1.035);
+.leaflet-marker-icon:focus-visible .user-location-pin,
+.leaflet-marker-icon:hover .bus-marker-pin,
+.leaflet-marker-icon:focus-visible .bus-marker-pin {
   filter: drop-shadow(0 13px 14px rgba(15, 23, 42, 0.38)) drop-shadow(0 3px 4px rgba(15, 23, 42, 0.24));
 }
 
-.user-location-person {
+.user-location-pin-group .user-location-person,
+.bus-marker-pin-group .bus-marker-bus {
   position: absolute;
   top: 31.8px;
   left: 50%;
-  z-index: 3;
+  z-index: 1;
   display: block;
-  width: auto;
-  height: 27px;
   transform: translate(-50%, -50%);
   pointer-events: none;
   -webkit-user-drag: none;
 }
 
-.user-location-anchor {
+.user-location-person {
+  width: auto;
+  height: 27px;
+}
+
+/* The isometric 3D bus sits inside the same white disc as the passenger icon */
+.bus-marker-bus {
+  width: 32px;
+  height: 24px;
+  overflow: visible;
+}
+
+.user-location-anchor,
+.bus-marker-anchor {
   position: absolute;
   top: 82px;
   left: 50%;
@@ -665,7 +698,8 @@ body[data-role="guest"] .leaflet-control-container {
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.4), 0 0 0 1px rgba(37, 99, 235, 0.18);
 }
 
-.user-location-pulse {
+.user-location-pulse,
+.bus-marker-pulse {
   position: absolute;
   top: 82px;
   left: 50%;
@@ -681,7 +715,8 @@ body[data-role="guest"] .leaflet-control-container {
   animation: userLocationPulse 2.8s cubic-bezier(0.2, 0.65, 0.3, 1) infinite;
 }
 
-.user-location-pulse--late {
+.user-location-pulse--late,
+.bus-marker-pulse--late {
   animation-delay: -1.4s;
 }
 
@@ -2814,18 +2849,22 @@ body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
     animation: spin 1.2s linear infinite !important;
   }
 
-  .user-location-pulse {
+  .user-location-pulse,
+  .bus-marker-pulse {
     animation: none !important;
     transform: scale(1.9);
     opacity: 0.75;
   }
 
-  .user-location-pulse--late {
+  .user-location-pulse--late,
+  .bus-marker-pulse--late {
     display: none;
   }
 
-  .leaflet-marker-icon:hover .user-location-pin,
-  .leaflet-marker-icon:focus-visible .user-location-pin {
+  .leaflet-marker-icon:hover .user-location-pin-group,
+  .leaflet-marker-icon:focus-visible .user-location-pin-group,
+  .leaflet-marker-icon:hover .bus-marker-pin-group,
+  .leaflet-marker-icon:focus-visible .bus-marker-pin-group {
     transform: none;
   }
 }
@@ -2996,50 +3035,62 @@ body[data-role="driver"] .role-dot {
 
 /* --------------------------------------------------------------------------
    Live bus markers (Leaflet divIcon)
+   The teardrop pin, anchor, pulses and hover motion are shared with the
+   passenger marker above; each live bus adds the plate pill and 3D bus icon.
    -------------------------------------------------------------------------- */
 
-.bus-marker {
-  position: relative;
-  width: 60px;
-  height: 50px;
-  display: grid;
-  place-items: center;
-  overflow: visible;
-}
-
-.bus-marker-svg {
-  position: relative;
-  z-index: 2;
-  display: block;
-  width: 56px;
-  height: 42px;
-  overflow: visible;
-  transform-origin: 50% 88%;
-  filter: drop-shadow(0 3px 3px rgba(15, 23, 42, 0.24));
-  transition: transform 0.16s ease;
-}
-
-.leaflet-marker-icon:hover .bus-marker-svg {
-  transform: translateY(-1.5px) scale(1.04);
-}
-
-.bus-marker-plate {
+.bus-marker-label {
   position: absolute;
-  top: calc(100% - 8px);
   left: 50%;
-  transform: translateX(-50%);
-  padding: 2px 7px 3px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.97);
-  border: 1px solid rgba(15, 23, 42, 0.06);
-  color: #0f172a;
+  bottom: calc(100% + 4px);
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 170px;
+  padding: 6px 11px 6px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.98);
+  border: 1px solid rgba(15, 157, 118, 0.26);
+  color: #13213c;
   font-family: var(--font);
   font-size: 10px;
   font-weight: 800;
-  letter-spacing: 0.02em;
-  line-height: 1.25;
+  letter-spacing: 0.055em;
+  line-height: 1;
   white-space: nowrap;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.24), 0 1px 3px rgba(15, 23, 42, 0.12);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.bus-marker-label::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 6px solid rgba(255, 255, 255, 0.98);
+  filter: drop-shadow(0 1px 1px rgba(15, 23, 42, 0.14));
+}
+
+.bus-marker-live-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #0f9d76;
+  box-shadow: 0 0 0 3px rgba(15, 157, 118, 0.16);
+}
+
+.bus-marker-plate {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Live bus popup */
