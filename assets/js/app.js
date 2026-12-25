@@ -185,7 +185,8 @@
     search: L.layerGroup().addTo(map),
     pins: L.layerGroup().addTo(map),
     endpoints: L.layerGroup().addTo(map),
-    buses: L.layerGroup().addTo(map)
+    buses: L.layerGroup().addTo(map),
+    driver: L.layerGroup().addTo(map)
   };
 
   const BASEMAP_MODES = ['satellite', 'map'];
@@ -1383,6 +1384,7 @@
     userMarker: null,
     userAccuracy: null,
     userLatLng: null,
+    locationListeners: [],
     pinCounter: 0,
     pins: new Map(),
     toastTimer: null,
@@ -2226,15 +2228,30 @@
 
   function autoLocateUser() {
     if (state.autoLocateAttempted) {
-      // Opening the account panel brings an already-known passenger position
-      // back into the visible part of the map.
-      if (state.userLatLng && document.body.dataset.role !== 'driver') {
+      // Opening the account panel brings an already-known position back into
+      // the visible part of the map (passenger pin or driver OFF TRAVEL marker).
+      if (state.userLatLng) {
         focusUserLocation(state.userLatLng, true);
       }
       return;
     }
     state.autoLocateAttempted = true;
     locateUser({ auto: true });
+  }
+
+  function notifyUserLocation(latlng, accuracy) {
+    const detail = {
+      lat: latlng.lat,
+      lng: latlng.lng,
+      accuracy: Number.isFinite(accuracy) ? accuracy : null
+    };
+    state.locationListeners.slice().forEach((listener) => {
+      try {
+        listener(detail);
+      } catch (error) {
+        // A listener failure must never break the map's own locate flow.
+      }
+    });
   }
 
   function handleLocationSuccess(position, options) {
@@ -2321,6 +2338,7 @@
     }
 
     focusUserLocation(latlng, true);
+    notifyUserLocation(latlng, accuracy);
 
     if (Number.isFinite(accuracy) && accuracy > 200) {
       const readable = accuracy >= 1000 ? `${(accuracy / 1000).toFixed(1)} km` : `${Math.round(accuracy)} m`;
@@ -3386,12 +3404,43 @@
     }
   }
 
+  function validUserLatLng(latlng) {
+    const lat = Number(latlng && latlng.lat);
+    const lng = Number(latlng && latlng.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+    return L.latLng(lat, lng);
+  }
+
   // Small bridge for assets/js/tracking.js (live buses, driver dashboard, account chip).
   window.WaypointMapBridge = {
     map,
     L,
     layers,
     autoLocateUser,
+    onUserLocation(callback) {
+      if (typeof callback !== 'function') return () => {};
+      state.locationListeners.push(callback);
+      if (state.userLatLng) {
+        try {
+          callback({ lat: state.userLatLng.lat, lng: state.userLatLng.lng, accuracy: null });
+        } catch (error) {
+          // ignore listener errors
+        }
+      }
+      return () => {
+        state.locationListeners = state.locationListeners.filter((listener) => listener !== callback);
+      };
+    },
+    focusUserLocation(latlng, options) {
+      const point = validUserLatLng(latlng);
+      if (!point) return;
+      state.userLatLng = point;
+      focusUserLocation(point, !(options && options.animate === false));
+    },
+    rememberUserLocation(latlng) {
+      const point = validUserLatLng(latlng);
+      if (point) state.userLatLng = point;
+    },
     openDirections,
     closeDirections,
     showToast,

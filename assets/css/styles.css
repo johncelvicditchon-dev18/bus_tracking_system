@@ -2307,6 +2307,10 @@ body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
   color: #d43c44;
 }
 
+.popup-eyebrow--slate {
+  color: #64748b;
+}
+
 .popup-eyebrow .icon {
   width: 12px;
   height: 12px;
@@ -3088,6 +3092,33 @@ body[data-role="driver"] .role-dot {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Driver-only OFF TRAVEL location marker: same pin and bus artwork as a live
+   bus, muted to slate so it never reads as an active bus on the map. */
+.driver-off-marker-label {
+  border-color: rgba(100, 116, 139, 0.26);
+}
+
+.driver-off-marker-dot {
+  background: #94a3b8;
+  box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.2);
+}
+
+.driver-off-marker-anchor {
+  background: linear-gradient(145deg, #cbd5e1 0%, #64748b 100%);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.4), 0 0 0 1px rgba(100, 116, 139, 0.18);
+}
+
+.driver-off-marker-bus {
+  filter: grayscale(0.5) saturate(0.7);
+  opacity: 0.92;
+}
+
+.driver-off-popup .popup-description {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
 }
 
 /* Live bus popup */

@@ -92,6 +92,9 @@
     busMarkers: new Map(),
     listItems: new Map(),
     driverItems: new Map(),
+    driverLocation: null,
+    driverOffMarker: null,
+    driverOffPopup: null,
     panelOpen: false,
     liveStarted: false,
     busUnsubscribe: null,
@@ -273,6 +276,7 @@
     if (driver) {
       renderDriverView();
     } else {
+      hideDriverOffTravelMarker();
       renderBusList();
       renderDriverList();
       updatePassengerSummary();
@@ -295,6 +299,9 @@
         stopLiveUpdates();
         clearBuses();
         closePanel();
+      } else {
+        hideDriverOffTravelMarker();
+        state.driverLocation = null;
       }
       return;
     }
@@ -580,7 +587,13 @@
 
   function updateBusMarkers() {
     if (!state.user) return;
-    const visible = state.buses.filter(busHasPosition);
+    const visible = state.buses.filter((bus) => {
+      if (!busHasPosition(bus)) return false;
+      // While OFF TRAVEL the driver sees their own slate OFF TRAVEL marker instead
+      // of a stale live bus marker for their bus.
+      if (isDriver() && !travel.active && String(bus.id) === String(state.user.id)) return false;
+      return true;
+    });
     const seen = new Set();
 
     visible.forEach((bus) => {
@@ -994,6 +1007,131 @@
   }
 
   /* ------------------------------------------------------------------------
+     Driver: OFF TRAVEL location marker (driver-only map presence)
+     ------------------------------------------------------------------------ */
+
+  function rememberDriverFix(fix) {
+    if (!fix) return;
+    const lat = Number(fix.lat);
+    const lng = Number(fix.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return;
+    const accuracy = fix.accuracy === null || fix.accuracy === undefined ? null : Number(fix.accuracy);
+    state.driverLocation = {
+      lat,
+      lng,
+      accuracy: Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null
+    };
+  }
+
+  function centerOnDriverLocation() {
+    if (!state.driverLocation) return;
+    if (typeof bridge.focusUserLocation === 'function') {
+      bridge.focusUserLocation(state.driverLocation, { animate: true });
+    }
+  }
+
+  function createDriverOffTravelIcon() {
+    const pinShape =
+      'M32 80.5C29.6 77.2 10 53.7 10 31.8 10 18.9 19.8 9 32 9s22 9.9 22 22.8c0 21.9-19.6 45.4-22 48.7Z';
+    return L.divIcon({
+      className: 'waypoint-div-icon bus-div-icon driver-off-div-icon',
+      html:
+        '<div class="bus-marker driver-off-marker">' +
+        '<span class="bus-marker-label driver-off-marker-label">' +
+        '<span class="bus-marker-live-dot driver-off-marker-dot" aria-hidden="true"></span>' +
+        '<span class="bus-marker-plate">OFF TRAVEL</span>' +
+        '</span>' +
+        '<span class="bus-marker-pin-group" aria-hidden="true">' +
+        '<svg class="bus-marker-pin" viewBox="0 0 64 84" focusable="false">' +
+        `<path d="${pinShape}" fill="url(#offTravelPinFill)" stroke="#ffffff" stroke-width="3.2" stroke-linejoin="round"/>` +
+        `<path d="${pinShape}" fill="url(#offTravelPinGlow)"/>` +
+        '<circle cx="32" cy="31.8" r="17.6" fill="#ffffff"/>' +
+        '<circle cx="32" cy="31.8" r="17.6" fill="none" stroke="#e2e8f0" stroke-width="1"/>' +
+        '</svg>' +
+        '<svg class="bus-marker-bus driver-off-marker-bus" viewBox="0 0 128 96" focusable="false"><use href="#i-bus-3d"></use></svg>' +
+        '</span>' +
+        '<span class="bus-marker-anchor driver-off-marker-anchor" aria-hidden="true"></span>' +
+        '</div>',
+      iconSize: [64, 88],
+      iconAnchor: [32, 82],
+      popupAnchor: [0, -114]
+    });
+  }
+
+  function createDriverOffTravelPopup() {
+    const card = el('div', 'popup-card driver-off-popup');
+    const head = el('div', 'popup-head');
+    const eyebrow = el('span', 'popup-eyebrow popup-eyebrow--slate');
+    eyebrow.appendChild(iconSvg('locate'));
+    eyebrow.appendChild(document.createTextNode(' OFF TRAVEL'));
+    head.append(eyebrow, el('h3', 'popup-title', 'Your current location'));
+
+    const description = el('p', 'popup-description');
+    card.append(head, description);
+
+    function update() {
+      const plate = (state.user && state.user.busPlateNumber) || '';
+      description.textContent = plate
+        ? `Bus ${plate} is hidden from passengers while OFF TRAVEL. Switch ON TRAVEL to share it on the map.`
+        : 'Save your bus plate number, then switch ON TRAVEL to share your bus with passengers.';
+    }
+
+    update();
+    return { card, update };
+  }
+
+  function hideDriverOffTravelMarker() {
+    if (state.driverOffMarker) {
+      const layer = layers.driver || map;
+      layer.removeLayer(state.driverOffMarker);
+    }
+    state.driverOffMarker = null;
+    state.driverOffPopup = null;
+  }
+
+  function syncDriverOffTravelMarker() {
+    const shouldShow = Boolean(
+      state.user &&
+      isDriver() &&
+      !travel.active &&
+      !travel.starting &&
+      state.driverLocation
+    );
+
+    if (!shouldShow) {
+      hideDriverOffTravelMarker();
+      return;
+    }
+
+    const latlng = [state.driverLocation.lat, state.driverLocation.lng];
+    if (!state.driverOffMarker) {
+      const popup = createDriverOffTravelPopup();
+      const marker = L.marker(latlng, {
+        icon: createDriverOffTravelIcon(),
+        title: 'Your location — OFF TRAVEL',
+        alt: 'Your location — OFF TRAVEL',
+        zIndexOffset: 900,
+        keyboard: true,
+        riseOnHover: true
+      });
+      marker.bindPopup(L.popup(popupOptions()).setContent(popup.card));
+      marker.addTo(layers.driver || map);
+      const markerEl = marker.getElement();
+      if (markerEl) markerEl.setAttribute('aria-label', 'Your location — OFF TRAVEL');
+      state.driverOffMarker = marker;
+      state.driverOffPopup = popup;
+      return;
+    }
+
+    state.driverOffMarker.setLatLng(latlng);
+    if (state.driverOffPopup) state.driverOffPopup.update();
+    if (state.driverOffMarker.isPopupOpen()) {
+      const openPopup = state.driverOffMarker.getPopup();
+      if (openPopup) openPopup.setLatLng(latlng);
+    }
+  }
+
+  /* ------------------------------------------------------------------------
      Driver: start/end travel + GPS sharing
      ------------------------------------------------------------------------ */
 
@@ -1027,6 +1165,8 @@
     travel.fixAt = 0;
     travel.lastSentAt = 0;
     travel.error = '';
+    hideDriverOffTravelMarker();
+    state.driverLocation = null;
   }
 
   function startWatching() {
@@ -1057,6 +1197,7 @@
     }
     travel.lastFix = fix;
     travel.fixAt = Date.now();
+    rememberDriverFix(fix);
     if (travel.error) travel.error = '';
 
     const now = Date.now();
@@ -1094,6 +1235,7 @@
 
   function handleTravelLost(error) {
     stopWatching();
+    rememberDriverFix(travel.lastFix);
     travel.active = false;
     travel.pendingFix = null;
     travel.lastFix = null;
@@ -1104,6 +1246,8 @@
     if (state.user) {
       state.user.travelActive = false;
       renderDriverView();
+      updateBusMarkers();
+      centerOnDriverLocation();
     }
     showToast(travel.error, 'error');
     refreshBuses();
@@ -1168,6 +1312,7 @@
       travel.starting = false;
       travel.lastFix = fix;
       travel.fixAt = Date.now();
+      rememberDriverFix(fix);
       travel.lastSentAt = Date.now(); // the start request already delivered this first fix
       travel.pendingFix = null;
       travel.error = '';
@@ -1188,6 +1333,7 @@
     if (!travel.active || travel.starting || travel.ending) return;
     travel.ending = true;
     stopWatching();
+    rememberDriverFix(travel.lastFix);
     travel.active = false;
     travel.pendingFix = null;
     travel.lastFix = null;
@@ -1195,6 +1341,8 @@
     if (state.user) {
       state.user.travelActive = false;
       renderDriverView();
+      updateBusMarkers();
+      centerOnDriverLocation();
     }
     try {
       const updated = await Backend.setTravel(false);
@@ -1229,6 +1377,7 @@
         if (!travel.active) return;
         travel.lastFix = fix;
         travel.fixAt = Date.now();
+        rememberDriverFix(fix);
         pushLocation(fix);
         renderDriverView();
       })
@@ -1401,6 +1550,7 @@
               : 'Toggle on when you start your route';
     }
     button.title = !travel.active && !user.busPlateNumber ? 'Save your bus plate number first' : '';
+    syncDriverOffTravelMarker();
   }
 
   async function handleNameSubmit(event) {
@@ -1557,6 +1707,14 @@
      Event wiring
      ------------------------------------------------------------------------ */
 
+  if (typeof bridge.onUserLocation === 'function') {
+    bridge.onUserLocation((detail) => {
+      if (!isDriver() || !state.user) return;
+      rememberDriverFix(detail);
+      syncDriverOffTravelMarker();
+    });
+  }
+
   els.accountChip.addEventListener('click', togglePanel);
   els.busesBtn.addEventListener('click', togglePanel);
   els.panelClose.addEventListener('click', closePanel);
@@ -1642,6 +1800,8 @@
       buses: state.buses.slice(),
       drivers: state.drivers.slice(),
       panelOpen: state.panelOpen,
+      driverLocation: state.driverLocation ? { ...state.driverLocation } : null,
+      offTravelMarker: Boolean(state.driverOffMarker),
       travel: {
         active: travel.active,
         starting: travel.starting,
