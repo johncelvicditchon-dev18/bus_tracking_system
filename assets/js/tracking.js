@@ -43,17 +43,9 @@
     livePillLabel: $('#live-pill-label'),
     busesSummary: $('#buses-summary'),
     busesRefresh: $('#buses-refresh'),
-    passengerLocation: $('#passenger-location'),
-    passengerLocationChipText: $('#passenger-location-chip-text'),
-    passengerLocationCoords: $('#passenger-location-coords'),
-    passengerLocationMeta: $('#passenger-location-meta'),
-    passengerLocationCenter: $('#passenger-location-center'),
     busesList: $('#buses-list'),
     busesEmpty: $('#buses-empty'),
     busesEmptyRefresh: $('#buses-empty-refresh'),
-    driverDirectory: $('#driver-directory'),
-    driversList: $('#drivers-list'),
-    driversCount: $('#drivers-count'),
     driverName: $('#driver-name'),
     driverEmail: $('#driver-email'),
     nameForm: $('#name-form'),
@@ -96,7 +88,6 @@
     drivers: [],
     busMarkers: new Map(),
     listItems: new Map(),
-    driverItems: new Map(),
     driverLocation: null,
     driverOffMarker: null,
     driverOffPopup: null,
@@ -312,16 +303,14 @@
     els.passengerView.hidden = driver;
     els.driverView.hidden = !driver;
     els.panelTitle.textContent = driver ? 'Driver dashboard' : 'Live buses';
-    els.panelSubtitle.textContent = driver ? 'Share your bus with passengers' : 'Real-time bus locations';
+    els.panelSubtitle.textContent = driver ? 'Share your bus with passengers' : 'Travel status and live distance';
     els.panelIconUse.setAttribute('href', driver ? '#i-bus' : '#i-users');
     els.panelClose.setAttribute('aria-label', driver ? 'Close driver dashboard' : 'Close live buses');
     if (driver) {
       renderDriverView();
     } else {
       hideDriverOffTravelMarker();
-      renderPassengerLocation();
       renderBusList();
-      renderDriverList();
       updatePassengerSummary();
     }
   }
@@ -349,7 +338,6 @@
         hideDriverOffTravelMarker();
         state.driverLocation = null;
       }
-      renderPassengerLocation();
       return;
     }
 
@@ -406,7 +394,7 @@
         travelActive: driver.travelActive === true,
         updatedAt: Number(driver.updatedAt) || 0
       }));
-    if (isPassenger()) renderDriverList();
+    if (isPassenger()) renderBusList();
   }
 
   function clearBuses() {
@@ -418,11 +406,7 @@
     state.busMarkers.clear();
     state.listItems.forEach((item) => item.root.remove());
     state.listItems.clear();
-    state.driverItems.forEach((item) => item.root.remove());
-    state.driverItems.clear();
     if (els.busesList) els.busesList.replaceChildren();
-    if (els.driversList) els.driversList.replaceChildren();
-    if (els.driverDirectory) els.driverDirectory.hidden = true;
     if (els.busesBadge) els.busesBadge.hidden = true;
     els.busesBtn.classList.remove('has-buses');
   }
@@ -520,21 +504,14 @@
       const updatedAt = Number(item.updated.dataset.updatedAt);
       if (updatedAt > 0) item.updated.textContent = `Updated ${formatRelative(updatedAt, now)}`;
     });
-    state.driverItems.forEach((item) => {
-      const updatedAt = Number(item.updated.dataset.updatedAt);
-      if (updatedAt > 0) item.updated.textContent = `Updated ${formatRelative(updatedAt, now)}`;
-    });
     if (isDriver() && travel.active && travel.fixAt) {
       els.travelUpdated.textContent = formatRelative(travel.fixAt, now);
     }
-    if (isPassenger() && state.passengerLocation) {
-      renderPassengerLocation(now);
-      // Distances shift as buses and the passenger move: refresh the pills,
-      // the nearest-first order and the summary on every clock tick.
-      if (state.buses.length) {
-        renderBusList();
-        updatePassengerSummary();
-      }
+    if (isPassenger()) {
+      // Distances and travel states shift as buses move: refresh the board
+      // order and the summary on every clock tick.
+      renderBusList();
+      updatePassengerSummary();
     }
   }
 
@@ -760,13 +737,13 @@
   }
 
   /* ------------------------------------------------------------------------
-     Passenger view: list of live buses
+     Passenger view: unified bus board (ON TRAVEL / OFF TRAVEL + live distance)
      ------------------------------------------------------------------------ */
 
-  function createBusItem(bus) {
+  function createBusItem(entry) {
     const root = el('div', 'bus-item');
     root.setAttribute('role', 'listitem');
-    root.dataset.busId = bus.id;
+    root.dataset.busId = entry.id;
 
     const main = el('button', 'bus-item-main');
     main.type = 'button';
@@ -779,10 +756,11 @@
     const text = el('span', 'bus-item-text');
     const head = el('span', 'bus-item-head');
     const plate = el('strong', 'bus-item-plate');
-    const status = el('span', 'status-chip status-chip--on');
+    const status = el('span', 'status-chip');
     const statusDot = el('span', 'status-chip-dot');
     statusDot.setAttribute('aria-hidden', 'true');
-    status.append(statusDot, document.createTextNode('ON TRAVEL'));
+    const statusText = el('span', 'status-chip-text');
+    status.append(statusDot, statusText);
     head.append(plate, status);
     const driver = el('span', 'bus-item-driver');
     const meta = el('span', 'bus-item-meta');
@@ -799,6 +777,9 @@
     distance.hidden = true;
     distance.setAttribute('aria-hidden', 'true');
     distance.title = 'Straight-line distance from your live location';
+    const distanceValue = el('strong', 'bus-item-distance-value');
+    const distanceCaption = el('span', 'bus-item-distance-caption', 'away');
+    distance.append(distanceValue, distanceCaption);
     const directionsBtn = el('button', 'bus-item-directions');
     directionsBtn.type = 'button';
     directionsBtn.dataset.busAction = 'directions';
@@ -807,56 +788,125 @@
     side.append(distance, directionsBtn);
 
     root.append(main, side);
-    return { root, main, plate, status, driver, speed, dot, updated, distance, directionsBtn };
+    return {
+      root,
+      main,
+      plate,
+      status,
+      statusText,
+      driver,
+      speed,
+      dot,
+      updated,
+      distance,
+      distanceValue,
+      directionsBtn
+    };
   }
 
-  function updateBusItem(item, bus, now) {
-    const plate = bus.plateNumber || 'Bus';
-    item.root.dataset.busId = bus.id;
+  function updateBusItem(item, entry, now) {
+    const plate = entry.plateNumber || 'Bus';
+    const active = entry.travelActive;
+    item.root.dataset.busId = entry.id;
+    item.root.classList.toggle('is-off', !active);
     item.plate.textContent = plate;
-    item.driver.textContent = `Driver: ${bus.driverName || 'Unknown driver'}`;
-    const hasSpeed = bus.speed !== null && Number.isFinite(bus.speed);
+    item.driver.textContent = `Driver: ${entry.driverName || 'Unknown driver'}`;
+
+    item.status.classList.toggle('status-chip--on', active);
+    item.status.classList.toggle('status-chip--off', !active);
+    item.statusText.textContent = active ? 'ON TRAVEL' : 'OFF TRAVEL';
+
+    const bus = active ? entry.bus : null;
+    const updatedAt = (bus && bus.updatedAt) || entry.updatedAt || 0;
+    const hasSpeed = Boolean(bus) && bus.speed !== null && Number.isFinite(bus.speed);
     item.speed.hidden = !hasSpeed;
     item.dot.hidden = !hasSpeed;
-    item.speed.textContent = formatSpeed(bus.speed);
-    item.updated.dataset.updatedAt = String(bus.updatedAt || 0);
-    item.updated.textContent = `Updated ${formatRelative(bus.updatedAt, now)}`;
+    if (hasSpeed) item.speed.textContent = formatSpeed(bus.speed);
+    item.updated.dataset.updatedAt = String(updatedAt);
+    item.updated.textContent = updatedAt > 0
+      ? `Updated ${formatRelative(updatedAt, now)}`
+      : 'Not updated yet';
 
     const meters = passengerBusDistance(bus);
     const distance = formatBusDistance(meters);
     item.distance.hidden = !distance;
     item.distance.classList.remove('is-near', 'is-mid', 'is-far');
     if (distance) {
-      item.distance.textContent = distance;
+      item.distanceValue.textContent = distance;
       const level = distanceLevel(meters);
       if (level) item.distance.classList.add(level);
     }
 
+    item.directionsBtn.hidden = !entry.hasPosition;
+    item.main.disabled = !active;
     item.main.setAttribute(
       'aria-label',
-      `Show bus ${plate} on the map${distance ? `, about ${distance} from you` : ''}. Driver is ON TRAVEL.`
+      active
+        ? `Show bus ${plate} on the map${distance ? `, about ${distance} from you` : ''}. Driver is ON TRAVEL.`
+        : `Driver ${entry.driverName || 'Unknown driver'}, bus ${plate}, is OFF TRAVEL.`
     );
+    item.main.title = active ? 'Show this bus on the map' : 'This driver is currently OFF TRAVEL';
     item.directionsBtn.setAttribute('aria-label', `Directions to bus ${plate}`);
+  }
+
+  // Merge the driver directory (every registered driver with a plate) with the
+  // live bus feed, so the dashboard shows each bus exactly once in either
+  // travel state; ON TRAVEL buses additionally carry live GPS data.
+  function buildBusEntries() {
+    const entries = [];
+    const seen = new Set();
+
+    state.drivers.forEach((driver) => {
+      const id = String(driver.id);
+      seen.add(id);
+      const bus = state.buses.find((candidate) => String(candidate.id) === id) || null;
+      entries.push({
+        id,
+        plateNumber: driver.plateNumber || (bus && bus.plateNumber) || 'Bus',
+        driverName: driver.driverName || (bus && bus.driverName) || 'Unknown driver',
+        travelActive: driver.travelActive === true || Boolean(bus),
+        hasPosition: Boolean(bus && busHasPosition(bus)),
+        updatedAt: driver.updatedAt || (bus && bus.updatedAt) || 0,
+        bus
+      });
+    });
+
+    // Live buses without a matching driver record still belong on the board.
+    state.buses.forEach((bus) => {
+      const id = String(bus.id);
+      if (seen.has(id)) return;
+      entries.push({
+        id,
+        plateNumber: bus.plateNumber || 'Bus',
+        driverName: bus.driverName || 'Unknown driver',
+        travelActive: true,
+        hasPosition: busHasPosition(bus),
+        updatedAt: bus.updatedAt || 0,
+        bus
+      });
+    });
+
+    return entries;
   }
 
   function renderBusList() {
     if (!isPassenger() || !els.busesList) return;
-    const buses = state.buses;
+    const entries = buildBusEntries();
     const now = Date.now();
     const seen = new Set();
 
-    buses.forEach((bus) => {
-      seen.add(bus.id);
-      let item = state.listItems.get(bus.id);
+    entries.forEach((entry) => {
+      seen.add(entry.id);
+      let item = state.listItems.get(entry.id);
       if (!item) {
-        item = createBusItem(bus);
-        state.listItems.set(bus.id, item);
+        item = createBusItem(entry);
+        state.listItems.set(entry.id, item);
         els.busesList.appendChild(item.root);
       }
-      updateBusItem(item, bus, now);
+      updateBusItem(item, entry, now);
     });
 
-    // Remove items for buses that are no longer running.
+    // Remove items for buses and drivers that are gone.
     Array.from(state.listItems.keys()).forEach((id) => {
       if (seen.has(id)) return;
       const item = state.listItems.get(id);
@@ -864,30 +914,41 @@
       state.listItems.delete(id);
     });
 
-    // Nearest bus first while the passenger's live location is known; buses
-    // without a distance keep their original (server) order after the rest.
-    const ordered = state.passengerLocation
-      ? buses
-          .map((bus, index) => ({ bus, index, meters: passengerBusDistance(bus) }))
-          .sort((a, b) => {
-            const left = a.meters === null ? Number.POSITIVE_INFINITY : a.meters;
-            const right = b.meters === null ? Number.POSITIVE_INFINITY : b.meters;
-            return left === right ? a.index - b.index : left - right;
-          })
-          .map((entry) => entry.bus)
-      : buses;
+    // Board order: nearest ON TRAVEL bus first, then ON TRAVEL without a GPS
+    // position, then OFF TRAVEL. Ties keep their previous (server) order.
+    const rank = (entry) => (entry.travelActive ? (entry.hasPosition ? 0 : 1) : 2);
+    const ordered = entries
+      .map((entry, index) => ({
+        entry,
+        index,
+        rank: rank(entry),
+        meters: entry.hasPosition ? passengerBusDistance(entry.bus) : null
+      }))
+      .sort((a, b) => {
+        if (a.rank !== b.rank) return a.rank - b.rank;
+        if (
+          a.rank === 0 &&
+          state.passengerLocation &&
+          a.meters !== null &&
+          b.meters !== null &&
+          a.meters !== b.meters
+        ) {
+          return a.meters - b.meters;
+        }
+        return a.index - b.index;
+      })
+      .map((meta) => meta.entry);
 
-    // Keep DOM order in sync (nearest first) without moving focused nodes needlessly.
-    ordered.forEach((bus, index) => {
-      const item = state.listItems.get(bus.id);
+    // Keep DOM order in sync without moving focused nodes needlessly.
+    ordered.forEach((entry, index) => {
+      const item = state.listItems.get(entry.id);
       if (!item) return;
       const current = els.busesList.children[index];
       if (current !== item.root) els.busesList.insertBefore(item.root, current || null);
     });
 
-    const hasBuses = buses.length > 0;
-    els.busesEmpty.hidden = hasBuses;
-    els.busesList.hidden = !hasBuses;
+    els.busesEmpty.hidden = entries.length > 0;
+    els.busesList.hidden = entries.length === 0;
   }
 
   function updatePassengerSummary() {
@@ -917,7 +978,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     Passenger view: live device location (real-time GPS)
+     Passenger view: live device GPS (distance source — no dashboard card)
      ------------------------------------------------------------------------ */
 
   function passengerLocationErrorMessage(code) {
@@ -925,41 +986,6 @@
     if (code === 2) return 'Location unavailable';
     if (code === 3) return 'Location request timed out';
     return 'Location unavailable';
-  }
-
-  function renderPassengerLocation(now = Date.now()) {
-    if (!els.passengerLocation) return;
-    const root = els.passengerLocation;
-    const loc = state.passengerLocation;
-
-    if (loc) {
-      root.dataset.state = 'live';
-      if (els.passengerLocationChipText) els.passengerLocationChipText.textContent = 'Live';
-      if (els.passengerLocationCoords) {
-        els.passengerLocationCoords.textContent = `${Number(loc.lat).toFixed(5)}, ${Number(loc.lng).toFixed(5)}`;
-      }
-      if (els.passengerLocationMeta) {
-        const accuracy =
-          loc.accuracy === null || loc.accuracy === undefined || !Number.isFinite(Number(loc.accuracy))
-            ? 'Accuracy —'
-            : `Accuracy ${formatAccuracy(loc.accuracy)}`;
-        els.passengerLocationMeta.textContent = `${accuracy} · Updated ${formatRelative(loc.updatedAt, now)}`;
-      }
-      return;
-    }
-
-    if (state.passengerLocationError) {
-      root.dataset.state = 'error';
-      if (els.passengerLocationChipText) els.passengerLocationChipText.textContent = 'Off';
-      if (els.passengerLocationCoords) els.passengerLocationCoords.textContent = state.passengerLocationError.message;
-      if (els.passengerLocationMeta) els.passengerLocationMeta.textContent = state.passengerLocationError.hint;
-      return;
-    }
-
-    root.dataset.state = 'locating';
-    if (els.passengerLocationChipText) els.passengerLocationChipText.textContent = 'Locating';
-    if (els.passengerLocationCoords) els.passengerLocationCoords.textContent = 'Finding your position…';
-    if (els.passengerLocationMeta) els.passengerLocationMeta.textContent = "Using your device's GPS";
   }
 
   function handlePassengerLocation(detail) {
@@ -977,8 +1003,7 @@
       updatedAt: Date.now()
     };
     state.passengerLocationError = null;
-    renderPassengerLocation();
-    if (firstFix && state.buses.length) {
+    if (firstFix) {
       // Distances just became available: show them right away instead of
       // waiting for the next clock tick.
       renderBusList();
@@ -993,156 +1018,20 @@
       state.passengerLocation = null;
       state.passengerLocationError = {
         message: 'Location permission denied',
-        hint: 'Allow location access in your browser settings, then tap the target button.'
+        hint: 'Allow location access in your browser settings, then tap the map locate button.'
       };
-      renderPassengerLocation();
       // Without a live position the distances are no longer meaningful.
-      if (state.buses.length) {
-        renderBusList();
-        updatePassengerSummary();
-      }
+      renderBusList();
+      updatePassengerSummary();
       return;
     }
-    // Timeouts or temporarily unavailable GPS: keep showing the last live fix.
-    // The watch keeps retrying, so only surface an error when nothing is known yet.
+    // Timeouts or temporarily unavailable GPS: the watch keeps retrying, and
+    // the last known fix keeps feeding distances.
     if (state.passengerLocation) return;
     state.passengerLocationError = {
       message: passengerLocationErrorMessage(code),
-      hint: 'Tap the target button to try again.'
+      hint: 'Tap the map locate button to try again.'
     };
-    renderPassengerLocation();
-  }
-
-  function centerOnPassengerLocation() {
-    if (!isPassenger()) return;
-    if (state.passengerLocation) {
-      bridge.focusUserLocation(
-        { lat: state.passengerLocation.lat, lng: state.passengerLocation.lng },
-        { animate: true, follow: true }
-      );
-      return;
-    }
-    state.passengerLocationError = null;
-    renderPassengerLocation();
-    if (typeof bridge.locateUser === 'function') bridge.locateUser();
-  }
-
-  /* ------------------------------------------------------------------------
-     Passenger view: driver travel status (ON TRAVEL / OFF TRAVEL)
-     ------------------------------------------------------------------------ */
-
-  function createDriverItem(driver) {
-    const root = el('div', 'driver-item');
-    root.setAttribute('role', 'listitem');
-    root.dataset.driverId = driver.id;
-
-    const main = el('button', 'driver-item-main');
-    main.type = 'button';
-    main.dataset.driverAction = 'focus';
-
-    const avatar = el('span', 'driver-item-avatar');
-    avatar.setAttribute('aria-hidden', 'true');
-    avatar.appendChild(iconSvg('driver'));
-
-    const text = el('span', 'driver-item-text');
-    const name = el('strong', 'driver-item-name');
-    const meta = el('span', 'driver-item-meta');
-    meta.appendChild(iconSvg('bus'));
-    const plate = el('span', 'driver-item-plate');
-    const dot = el('span', 'bus-item-dot');
-    dot.setAttribute('aria-hidden', 'true');
-    const updated = el('span', 'driver-item-updated');
-    meta.append(plate, dot, updated);
-    text.append(name, meta);
-
-    const status = el('span', 'status-chip');
-    const statusDot = el('span', 'status-chip-dot');
-    statusDot.setAttribute('aria-hidden', 'true');
-    const statusText = el('span', 'status-chip-text');
-    status.append(statusDot, statusText);
-
-    main.append(avatar, text, status);
-    root.append(main);
-    return { root, main, avatar, name, plate, updated, status, statusText };
-  }
-
-  function updateDriverItem(item, driver, now) {
-    const active = driver.travelActive === true;
-    const name = driver.driverName || 'Unknown driver';
-    const plate = driver.plateNumber || '—';
-
-    item.root.classList.toggle('is-on', active);
-    item.root.classList.toggle('is-off', !active);
-    item.name.textContent = name;
-    item.plate.textContent = `Bus ${plate}`;
-    item.updated.dataset.updatedAt = String(driver.updatedAt || 0);
-    item.updated.textContent = driver.updatedAt > 0
-      ? `Updated ${formatRelative(driver.updatedAt, now)}`
-      : 'Not updated yet';
-    item.status.classList.toggle('status-chip--on', active);
-    item.status.classList.toggle('status-chip--off', !active);
-    item.statusText.textContent = active ? 'ON TRAVEL' : 'OFF TRAVEL';
-    item.main.disabled = !active;
-    item.main.setAttribute(
-      'aria-label',
-      active
-        ? `Driver ${name}, bus ${plate}, ON TRAVEL. Show bus on the map.`
-        : `Driver ${name}, bus ${plate}, OFF TRAVEL.`
-    );
-    item.main.title = active ? 'Show this bus on the map' : 'This driver is currently OFF TRAVEL';
-  }
-
-  function renderDriverList() {
-    if (!isPassenger() || !els.driversList || !els.driverDirectory) return;
-    const drivers = state.drivers;
-    const now = Date.now();
-    const seen = new Set();
-
-    drivers.forEach((driver) => {
-      seen.add(driver.id);
-      let item = state.driverItems.get(driver.id);
-      if (!item) {
-        item = createDriverItem(driver);
-        state.driverItems.set(driver.id, item);
-        els.driversList.appendChild(item.root);
-      }
-      updateDriverItem(item, driver, now);
-    });
-
-    Array.from(state.driverItems.keys()).forEach((id) => {
-      if (seen.has(id)) return;
-      const item = state.driverItems.get(id);
-      item.root.remove();
-      state.driverItems.delete(id);
-    });
-
-    drivers.forEach((driver, index) => {
-      const item = state.driverItems.get(driver.id);
-      if (!item) return;
-      const current = els.driversList.children[index];
-      if (current !== item.root) els.driversList.insertBefore(item.root, current || null);
-    });
-
-    const count = drivers.length;
-    els.driverDirectory.hidden = count === 0;
-    if (els.driversCount) {
-      els.driversCount.textContent = count === 1 ? '1 driver' : `${count} drivers`;
-    }
-  }
-
-  function handleDriverListClick(event) {
-    const button = event.target.closest('[data-driver-action]');
-    if (!button || !els.driversList || !els.driversList.contains(button)) return;
-    const item = button.closest('.driver-item');
-    if (!item) return;
-    const driver = state.drivers.find((entry) => entry.id === item.dataset.driverId);
-    if (!driver || !driver.travelActive) return;
-    const bus = state.buses.find((entry) => entry.id === driver.id);
-    if (!bus) {
-      showToast(`Bus ${driver.plateNumber} is ON TRAVEL but has not shared a GPS position yet.`, 'info');
-      return;
-    }
-    focusBus(bus);
   }
 
   function handleBusListClick(event) {
@@ -1150,10 +1039,25 @@
     if (!actionButton || !els.busesList.contains(actionButton)) return;
     const item = actionButton.closest('.bus-item');
     if (!item) return;
-    const bus = state.buses.find((entry) => entry.id === item.dataset.busId);
-    if (!bus) return;
-    if (actionButton.dataset.busAction === 'directions') openDirectionsToBus(bus);
-    else focusBus(bus);
+    const entry = buildBusEntries().find((candidate) => candidate.id === String(item.dataset.busId));
+    if (!entry) return;
+    const bus = state.buses.find((candidate) => String(candidate.id) === entry.id) || null;
+
+    if (actionButton.dataset.busAction === 'directions') {
+      if (!bus || !busHasPosition(bus)) {
+        showToast(`Bus ${entry.plateNumber} has not shared a GPS position yet.`, 'info');
+        return;
+      }
+      openDirectionsToBus(bus);
+      return;
+    }
+
+    if (!entry.travelActive) return;
+    if (!bus || !busHasPosition(bus)) {
+      showToast(`Bus ${entry.plateNumber} is ON TRAVEL but has not shared a GPS position yet.`, 'info');
+      return;
+    }
+    focusBus(bus);
   }
 
   /* ------------------------------------------------------------------------
@@ -1937,17 +1841,12 @@
       if (isPassenger()) handlePassengerLocationError(detail);
     });
   }
-  if (els.passengerLocationCenter) {
-    els.passengerLocationCenter.addEventListener('click', centerOnPassengerLocation);
-  }
-
   els.accountChip.addEventListener('click', togglePanel);
   els.busesBtn.addEventListener('click', togglePanel);
   els.panelClose.addEventListener('click', closePanel);
   if (els.busesRefresh) els.busesRefresh.addEventListener('click', () => refreshBuses({ manual: true }));
   if (els.busesEmptyRefresh) els.busesEmptyRefresh.addEventListener('click', () => refreshBuses({ manual: true }));
   els.busesList.addEventListener('click', handleBusListClick);
-  if (els.driversList) els.driversList.addEventListener('click', handleDriverListClick);
   els.signOutBtn.addEventListener('click', signOut);
 
   if (els.nameForm) els.nameForm.addEventListener('submit', handleNameSubmit);

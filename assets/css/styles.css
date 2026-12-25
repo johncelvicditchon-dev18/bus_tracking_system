@@ -3321,150 +3321,6 @@ body[data-role="driver"] .role-dot {
   line-height: 1.35;
 }
 
-/* Passenger live location card: real-time device position above the bus list */
-.passenger-location {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 0 11px;
-  padding: 10px 10px 10px 12px;
-  border-radius: 16px;
-  background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
-  border: 1px solid #e1e9f4;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
-  transition: background 0.2s ease, border-color 0.2s ease;
-}
-
-.passenger-location[data-state="live"] {
-  background: linear-gradient(180deg, #f8fdff 0%, #eff8ff 100%);
-  border-color: #cfe5fb;
-}
-
-.passenger-location[data-state="error"] {
-  background: #fff8f8;
-  border-color: #fbd9db;
-}
-
-.passenger-location-icon {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  border-radius: 12px;
-  background: linear-gradient(150deg, #3b82f6, #1d4ed8);
-  color: #ffffff;
-  box-shadow: 0 5px 12px rgba(37, 99, 235, 0.24);
-}
-
-.passenger-location-icon .icon {
-  width: 18px;
-  height: 18px;
-}
-
-.passenger-location[data-state="error"] .passenger-location-icon {
-  background: linear-gradient(150deg, #94a3b8, #64748b);
-  box-shadow: 0 5px 12px rgba(100, 116, 139, 0.2);
-}
-
-.passenger-location-copy {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.passenger-location-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.passenger-location-head strong {
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: -0.01em;
-  line-height: 1.3;
-}
-
-.passenger-location-chip {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 19px;
-  padding: 0 7px 0 6px;
-  border-radius: 999px;
-  background: #eff6ff;
-  border: 1px solid #cfe2fb;
-  color: #1d4ed8;
-  font-size: 8.5px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  line-height: 1;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.passenger-location-chip-dot {
-  flex: none;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.passenger-location[data-state="locating"] .passenger-location-chip-dot {
-  animation: liveBlink 1.1s ease-in-out infinite;
-}
-
-.passenger-location[data-state="live"] .passenger-location-chip {
-  background: #ecfdf5;
-  border-color: #b8ecd9;
-  color: #0b7d5f;
-}
-
-.passenger-location[data-state="live"] .passenger-location-chip-dot {
-  background: #10b981;
-  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.18);
-  animation: liveBlink 1.8s ease-in-out infinite;
-}
-
-.passenger-location[data-state="error"] .passenger-location-chip {
-  background: #fff1f2;
-  border-color: #fecdd3;
-  color: #be123c;
-}
-
-.passenger-location[data-state="error"] .passenger-location-chip-dot {
-  background: #e11d48;
-}
-
-.passenger-location-coords {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: #334155;
-  font-family: var(--mono);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.passenger-location-meta {
-  color: var(--muted);
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.passenger-location-center {
-  flex: none;
-}
-
 .icon-button--sm {
   width: 32px;
   height: 32px;
@@ -3654,28 +3510,42 @@ body[data-role="driver"] .role-dot {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
 }
 
-/* Live distance pill: straight-line meters/kilometers from the passenger. */
+/* Highlighted live distance: big straight-line label from the passenger. */
 .bus-item-distance {
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-width: 47px;
-  height: 20px;
-  padding: 0 8px;
-  border-radius: 999px;
+  gap: 1px;
+  min-width: 66px;
+  padding: 7px 10px 6px;
+  border-radius: 14px;
   background: #f1f5f9;
   border: 1px solid #e2e8f0;
   color: #64748b;
-  font-size: 10.5px;
+  text-align: center;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.bus-item-distance-value {
+  font-size: 15px;
   font-weight: 800;
-  letter-spacing: 0.01em;
-  line-height: 1;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.bus-item-distance-caption {
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  line-height: 1;
+  text-transform: uppercase;
+  opacity: 0.72;
 }
 
 .bus-item-distance.is-near {
@@ -3694,6 +3564,29 @@ body[data-role="driver"] .role-dot {
   background: #f8fafc;
   border-color: #e2e8f0;
   color: #64748b;
+}
+
+/* OFF TRAVEL rows: muted presence, not interactive. */
+.bus-item.is-off .bus-item-icon {
+  background: linear-gradient(150deg, #a9b7c9, #64748b);
+  box-shadow: 0 5px 12px rgba(100, 116, 139, 0.2);
+}
+
+.bus-item.is-off .bus-item-plate {
+  color: #475569;
+}
+
+.bus-item.is-off .bus-item-main {
+  cursor: default;
+}
+
+.bus-item.is-off .bus-item-main:hover .bus-item-plate {
+  color: #475569;
+}
+
+.bus-item.is-off:hover {
+  border-color: #e4eaf3;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
 }
 
 .bus-item-directions {
@@ -3777,161 +3670,6 @@ body[data-role="driver"] .role-dot {
 .buses-empty .pill-button .icon {
   width: 14px;
   height: 14px;
-}
-
-/* Driver travel status directory */
-.driver-directory {
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line-soft);
-}
-
-.driver-directory-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.driver-directory-head h3 {
-  margin: 0 0 2px;
-  color: var(--ink);
-  font-size: 12.5px;
-  font-weight: 800;
-  letter-spacing: -0.015em;
-  line-height: 1.3;
-}
-
-.driver-directory-head p {
-  margin: 0;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.4;
-}
-
-.driver-directory-count {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 999px;
-  background: #f1f5f9;
-  color: #475569;
-  font-size: 10px;
-  font-weight: 800;
-  white-space: nowrap;
-}
-
-.drivers-list {
-  display: grid;
-  gap: 7px;
-}
-
-.driver-item {
-  border-radius: 14px;
-  background: #ffffff;
-  border: 1px solid #e4eaf3;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
-  overflow: hidden;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
-}
-
-.driver-item.is-on {
-  border-color: #c7ecd9;
-}
-
-.driver-item-main {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  padding: 8px 9px;
-  text-align: left;
-}
-
-.driver-item.is-on .driver-item-main:hover {
-  background: #f6fdf9;
-}
-
-.driver-item-main:disabled {
-  cursor: default;
-}
-
-.driver-item-avatar {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  border-radius: 11px;
-  background: #e8eef7;
-  color: #4f6280;
-  font-size: 11.5px;
-  font-weight: 800;
-  letter-spacing: 0.01em;
-}
-
-.driver-item-avatar .icon {
-  width: 22px;
-  height: 22px;
-  fill: currentColor;
-  stroke: none;
-}
-
-.driver-item.is-on .driver-item-avatar {
-  background: linear-gradient(150deg, #18b98c, #0b8766);
-  color: #ffffff;
-  box-shadow: 0 4px 10px rgba(15, 157, 118, 0.24);
-}
-
-.driver-item-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.driver-item-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ink);
-  font-size: 12.5px;
-  font-weight: 800;
-  letter-spacing: -0.01em;
-  line-height: 1.3;
-}
-
-.driver-item-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 3px 5px;
-  color: var(--muted);
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.driver-item-meta > .icon {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  color: #7c8ba1;
-}
-
-.driver-item-plate {
-  color: #475569;
-  font-weight: 800;
-  letter-spacing: 0.03em;
-}
-
-.driver-item-updated {
-  color: #7a8798;
 }
 
 /* --------------------------------------------------------------------------
@@ -4821,6 +4559,15 @@ body[data-role="driver"] .role-dot {
     width: 36px;
     height: 36px;
     border-radius: 12px;
+  }
+
+  .bus-item-distance {
+    min-width: 58px;
+    padding: 6px 8px 5px;
+  }
+
+  .bus-item-distance-value {
+    font-size: 13.5px;
   }
 
   .bus-item-directions {

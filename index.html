@@ -465,49 +465,18 @@
             </button>
           </div>
 
-          <section id="passenger-location" class="passenger-location" data-state="locating" aria-label="Your live location">
-            <span class="passenger-location-icon" aria-hidden="true">
-              <svg class="icon"><use href="#i-locate"></use></svg>
-            </span>
-            <div class="passenger-location-copy">
-              <div class="passenger-location-head">
-                <strong>Your live location</strong>
-                <span id="passenger-location-chip" class="passenger-location-chip">
-                  <span class="passenger-location-chip-dot" aria-hidden="true"></span>
-                  <span id="passenger-location-chip-text">Locating</span>
-                </span>
-              </div>
-              <span id="passenger-location-coords" class="passenger-location-coords">Finding your position…</span>
-              <span id="passenger-location-meta" class="passenger-location-meta">Using your device's GPS</span>
-            </div>
-            <button type="button" id="passenger-location-center" class="icon-button icon-button--sm passenger-location-center" aria-label="Center on my live location" title="Center on my live location">
-              <svg class="icon" aria-hidden="true"><use href="#i-crosshair"></use></svg>
-            </button>
-          </section>
-
-          <div id="buses-list" class="buses-list" role="list" aria-label="Running buses"></div>
+          <div id="buses-list" class="buses-list" role="list" aria-label="Buses and their travel status"></div>
 
           <div id="buses-empty" class="buses-empty" hidden>
             <span class="buses-empty-icon" aria-hidden="true">
               <svg class="icon"><use href="#i-bus"></use></svg>
             </span>
-            <strong>No buses are running right now</strong>
+            <strong>No buses to track yet</strong>
             <p>When a driver switches ON TRAVEL, their bus appears here and on the map automatically.</p>
             <button type="button" id="buses-empty-refresh" class="pill-button">
               <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
               Refresh
             </button>
-          </div>
-
-          <div id="driver-directory" class="driver-directory" hidden>
-            <div class="driver-directory-head">
-              <div>
-                <h3>Driver travel status</h3>
-                <p>Live ON TRAVEL / OFF TRAVEL status for every registered driver.</p>
-              </div>
-              <span id="drivers-count" class="driver-directory-count">0 drivers</span>
-            </div>
-            <div id="drivers-list" class="drivers-list" role="list" aria-label="Driver travel status"></div>
           </div>
         </section>
 
