@@ -1374,7 +1374,6 @@
     if (document.body.classList.contains('directions-open')) bridge.closeDirections();
 
     state.panelOpen = true;
-    bridge.autoLocateUser();
     els.panel.classList.add('is-open');
     els.panel.setAttribute('aria-hidden', 'false');
     els.panel.removeAttribute('inert');
@@ -1387,6 +1386,9 @@
 
     renderRoleViews();
     refreshBuses();
+    // Locate after the panel has its final size so the passenger pin settles in
+    // the visible map area above the mobile bottom sheet.
+    bridge.autoLocateUser();
   }
 
   function closePanel() {

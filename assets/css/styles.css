@@ -606,68 +606,140 @@ body[data-role="guest"] .leaflet-control-container {
   filter: drop-shadow(0 2px 1px rgba(15, 23, 42, 0.12));
 }
 
+/* Passenger "You are here" marker: blue location pin with the passenger
+   silhouette, a grounded anchor dot and two slow radar rings. */
 .user-location-marker {
   position: relative;
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-}
-
-/* Permanent "YOU ARE HERE!" tooltip (separate from the click popup) */
-.leaflet-tooltip.user-location-tooltip {
-  padding: 4px 9px 5px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.97);
-  border: 1px solid rgba(37, 99, 235, 0.24);
-  color: #1d4ed8;
-  font-family: var(--font);
-  font-size: 9.5px;
-  font-weight: 800;
-  letter-spacing: 0.07em;
-  line-height: 1;
-  white-space: nowrap;
-  box-shadow: 0 4px 11px rgba(15, 23, 42, 0.22);
+  width: 64px;
+  height: 88px;
   pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
-.leaflet-tooltip-top.user-location-tooltip::before {
-  border-top-color: rgba(255, 255, 255, 0.97);
-  filter: drop-shadow(0 2px 1px rgba(15, 23, 42, 0.12));
-}
-
-.user-location-body {
-  position: relative;
+.user-location-marker .user-location-pin {
+  position: absolute;
+  top: 0;
+  left: 0;
   z-index: 2;
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: linear-gradient(150deg, #3b82f6 0%, #1d4ed8 100%);
-  border: 3px solid #ffffff;
-  color: #ffffff;
-  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.45), 0 0 0 1px rgba(37, 99, 235, 0.2);
+  display: block;
+  width: 64px;
+  height: 84px;
+  overflow: visible;
+  filter: drop-shadow(0 9px 10px rgba(15, 23, 42, 0.34)) drop-shadow(0 2px 3px rgba(15, 23, 42, 0.24));
+  transform-origin: 50% 97%;
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), filter 0.2s ease;
+  will-change: transform;
 }
 
-.user-location-body .icon {
-  width: 16px;
-  height: 16px;
-  stroke-width: 2.2;
+.leaflet-marker-icon:hover .user-location-pin,
+.leaflet-marker-icon:focus-visible .user-location-pin {
+  transform: translateY(-2px) scale(1.035);
+  filter: drop-shadow(0 13px 14px rgba(15, 23, 42, 0.38)) drop-shadow(0 3px 4px rgba(15, 23, 42, 0.24));
+}
+
+.user-location-person {
+  position: absolute;
+  top: 31.8px;
+  left: 50%;
+  z-index: 3;
+  display: block;
+  width: auto;
+  height: 27px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+.user-location-anchor {
+  position: absolute;
+  top: 82px;
+  left: 50%;
+  z-index: 4;
+  width: 11px;
+  height: 11px;
+  margin: -5.5px 0 0 -5.5px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #60a5fa 0%, #1d4ed8 100%);
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.4), 0 0 0 1px rgba(37, 99, 235, 0.18);
 }
 
 .user-location-pulse {
   position: absolute;
-  inset: 2px;
+  top: 82px;
+  left: 50%;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
   border-radius: 50%;
-  background: rgba(37, 99, 235, 0.3);
-  animation: userPulse 2.2s ease-out infinite;
+  background: rgba(59, 130, 246, 0.07);
+  border: 1.5px solid rgba(125, 180, 255, 0.95);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 0 14px rgba(59, 130, 246, 0.28);
+  pointer-events: none;
+  animation: userLocationPulse 2.8s cubic-bezier(0.2, 0.65, 0.3, 1) infinite;
 }
 
-@keyframes userPulse {
-  0% { transform: scale(0.7); opacity: 0.9; }
-  70% { transform: scale(2.15); opacity: 0; }
-  100% { transform: scale(2.15); opacity: 0; }
+.user-location-pulse--late {
+  animation-delay: -1.4s;
+}
+
+@keyframes userLocationPulse {
+  0% { transform: scale(0.6); opacity: 0.95; }
+  68% { transform: scale(3.9); opacity: 0; }
+  100% { transform: scale(3.9); opacity: 0; }
+}
+
+/* Accuracy halo around the passenger marker */
+.user-accuracy-ring {
+  stroke: #3b82f6;
+  stroke-width: 1.5;
+  stroke-dasharray: 1 7;
+  stroke-linecap: round;
+  fill: #3b82f6;
+  fill-opacity: 0.08;
+  filter: drop-shadow(0 0 2px rgba(59, 130, 246, 0.28));
+}
+
+/* Permanent "YOU ARE HERE" label (separate from the click popup) */
+.leaflet-tooltip.user-location-tooltip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px 6px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.98);
+  border: 1px solid rgba(37, 99, 235, 0.22);
+  color: #13213c;
+  font-family: var(--font);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.085em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.24), 0 1px 3px rgba(15, 23, 42, 0.12);
+  pointer-events: none;
+}
+
+.user-location-label-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+}
+
+.leaflet-tooltip-top.user-location-tooltip::before {
+  border-top-color: rgba(255, 255, 255, 0.98);
+  filter: drop-shadow(0 2px 1px rgba(15, 23, 42, 0.14));
+}
+
+/* While a map popup is open, its card replaces the floating label. */
+body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
+  opacity: 0 !important;
 }
 
 /* --------------------------------------------------------------------------
@@ -1216,6 +1288,39 @@ body[data-role="guest"] .leaflet-control-container {
 .map-btn.is-active:hover {
   background: var(--accent-strong);
   color: #ffffff;
+}
+
+/* Locate button once the passenger's position is on the map */
+.map-btn.has-location {
+  color: var(--accent-strong);
+  background: linear-gradient(180deg, #ffffff 0%, #f1f7ff 100%);
+  border-color: rgba(37, 99, 235, 0.24);
+  box-shadow: 0 10px 24px rgba(37, 99, 235, 0.16), 0 2px 5px rgba(15, 23, 42, 0.08);
+}
+
+.map-btn.has-location::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #2563eb;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 5px rgba(37, 99, 235, 0.35);
+}
+
+.map-btn.has-location:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  box-shadow: 0 12px 28px rgba(37, 99, 235, 0.32), 0 2px 5px rgba(15, 23, 42, 0.08);
+}
+
+.map-btn.has-location.is-loading {
+  color: var(--accent);
+  background: #ffffff;
 }
 
 .map-btn::after {
@@ -2707,6 +2812,21 @@ body[data-role="guest"] .leaflet-control-container {
   .spinner,
   .btn-spinner {
     animation: spin 1.2s linear infinite !important;
+  }
+
+  .user-location-pulse {
+    animation: none !important;
+    transform: scale(1.9);
+    opacity: 0.75;
+  }
+
+  .user-location-pulse--late {
+    display: none;
+  }
+
+  .leaflet-marker-icon:hover .user-location-pin,
+  .leaflet-marker-icon:focus-visible .user-location-pin {
+    transform: none;
   }
 }
 

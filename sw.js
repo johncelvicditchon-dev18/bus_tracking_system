@@ -7,7 +7,7 @@
 'use strict';
 
 const CACHE_PREFIX = 'waypoint-pwa-';
-const CACHE_VERSION = 'v5';
+const CACHE_VERSION = 'v6';
 const STATIC_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}-static`;
 const PAGE_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}-pages`;
 const OFFLINE_URL = new URL('./pages/offline.html', self.registration.scope).href;
@@ -46,7 +46,8 @@ const PRECACHE_URLS = [
   './assets/icons/icon-512.png',
   './assets/icons/icon-maskable-192.png',
   './assets/icons/icon-maskable-512.png',
-  './assets/icons/apple-touch-icon.png'
+  './assets/icons/apple-touch-icon.png',
+  './assets/icons/passenger-location.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -73,8 +74,8 @@ self.addEventListener('activate', (event) => {
 
 function normalizePagePath(pathname) {
   if (pathname === '/' || pathname === '') return '/index.html';
-  if (pathname === '/login') return ./pages/login.html';
-  if (pathname === '/signup') return ./pages/signup.html';
+  if (pathname === '/login') return './pages/login.html';
+  if (pathname === '/signup') return './pages/signup.html';
   return pathname;
 }
 

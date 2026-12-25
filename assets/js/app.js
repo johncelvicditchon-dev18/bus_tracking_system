@@ -1861,25 +1861,51 @@
   }
 
   function createUserMarkerIcon() {
+    const pinShape =
+      'M32 80.5C29.6 77.2 10 53.7 10 31.8 10 18.9 19.8 9 32 9s22 9.9 22 22.8c0 21.9-19.6 45.4-22 48.7Z';
     return L.divIcon({
       className: 'waypoint-div-icon user-location-icon',
       html:
         '<div class="user-location-marker">' +
-        '<span class="user-location-pulse"></span>' +
-        '<span class="user-location-body"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-user"></use></svg></span>' +
+        '<span class="user-location-pulse" aria-hidden="true"></span>' +
+        '<span class="user-location-pulse user-location-pulse--late" aria-hidden="true"></span>' +
+        '<svg class="user-location-pin" viewBox="0 0 64 84" aria-hidden="true" focusable="false">' +
+        `<path d="${pinShape}" fill="url(#passengerPinFill)" stroke="#ffffff" stroke-width="3.2" stroke-linejoin="round"/>` +
+        `<path d="${pinShape}" fill="url(#passengerPinGlow)"/>` +
+        '<circle cx="32" cy="31.8" r="17.6" fill="#ffffff"/>' +
+        '<circle cx="32" cy="31.8" r="17.6" fill="none" stroke="#dbe8ff" stroke-width="1"/>' +
+        '</svg>' +
+        '<span class="user-location-anchor" aria-hidden="true"></span>' +
+        '<img class="user-location-person" src="assets/icons/passenger-location.png" alt="" width="216" height="488" draggable="false">' +
         '</div>',
-      iconSize: [34, 34],
-      iconAnchor: [17, 17],
-      popupAnchor: [0, -56]
+      iconSize: [64, 88],
+      iconAnchor: [32, 82],
+      popupAnchor: [0, -82]
     });
   }
 
+  function mapTopChromeBottom() {
+    let bottom = 0;
+    ['.top-dock', '#basemap-switch'].forEach((selector) => {
+      const chrome = document.querySelector(selector);
+      if (!chrome) return;
+      const style = window.getComputedStyle(chrome);
+      if (style.display === 'none' || style.visibility === 'hidden') return;
+      const rect = chrome.getBoundingClientRect();
+      if (rect.height > 0) bottom = Math.max(bottom, rect.bottom);
+    });
+    return bottom;
+  }
+
   function popupOptions() {
+    // Keep popups clear of the top dock and the basemap switch (including the
+    // extra safe-area inset used on phones).
+    const topPadding = Math.max(92, Math.ceil(mapTopChromeBottom() + 12));
     return {
       className: 'waypoint-popup',
       maxWidth: 300,
       minWidth: 242,
-      autoPanPaddingTopLeft: L.point(18, 92),
+      autoPanPaddingTopLeft: L.point(18, topPadding),
       autoPanPaddingBottomRight: L.point(18, 62),
       closeButton: true,
       closeOnEscapeKey: true
@@ -2041,9 +2067,11 @@
       latlng,
       actions: [
         {
-          label: 'Directions from here',
+          label: 'Directions',
           iconName: 'directions',
           variant: 'primary',
+          ariaLabel: 'Directions from here',
+          title: 'Directions from here',
           onClick: () => {
             map.closePopup();
             openDirections({ origin: point });
@@ -2123,7 +2151,11 @@
     state.locating = loading;
     els.locateBtn.classList.toggle('is-loading', loading);
     els.locateBtn.setAttribute('aria-busy', loading ? 'true' : 'false');
-    els.locateBtn.setAttribute('aria-label', loading ? 'Finding your location' : 'Show my current location');
+    const hasLocation = els.locateBtn.classList.contains('has-location');
+    els.locateBtn.setAttribute(
+      'aria-label',
+      loading ? 'Finding your location' : hasLocation ? 'Center on my current location' : 'Show my current location'
+    );
   }
 
   function locateUser(options) {
@@ -2157,8 +2189,48 @@
     }
   }
 
+  function locationViewTarget(latlng, zoom) {
+    // On phones the account panel is a bottom sheet. Center the passenger pin in
+    // the map area that stays visible between the top controls and the sheet.
+    const trackingPanel = document.getElementById('tracking-panel');
+    if (
+      window.matchMedia('(max-width: 760px)').matches &&
+      trackingPanel &&
+      trackingPanel.classList.contains('is-open')
+    ) {
+      const panelTop = trackingPanel.getBoundingClientRect().top;
+      if (panelTop > 0) {
+        const visibleTop = mapTopChromeBottom() + 12;
+        const mapHeight = map.getSize().y;
+        const visibleCenter = visibleTop + Math.max(0, panelTop - visibleTop) / 2;
+        const shift = mapHeight / 2 - visibleCenter;
+        if (shift > 0) {
+          return map.unproject(map.project(latlng, zoom).add([0, shift]), zoom);
+        }
+      }
+    }
+    return latlng;
+  }
+
+  function focusUserLocation(latlng, animate) {
+    const targetZoom = Math.max(map.getZoom(), 15);
+    const targetCenter = locationViewTarget(latlng, targetZoom);
+    if (!animate || prefersReducedMotion) {
+      map.setView(targetCenter, targetZoom);
+    } else {
+      map.flyTo(targetCenter, targetZoom, { duration: 0.85 });
+    }
+  }
+
   function autoLocateUser() {
-    if (state.autoLocateAttempted) return;
+    if (state.autoLocateAttempted) {
+      // Opening the account panel brings an already-known passenger position
+      // back into the visible part of the map.
+      if (state.userLatLng && document.body.dataset.role !== 'driver') {
+        focusUserLocation(state.userLatLng, true);
+      }
+      return;
+    }
     state.autoLocateAttempted = true;
     locateUser({ auto: true });
   }
@@ -2213,10 +2285,11 @@
           state.userAccuracy = L.circle(latlng, {
             radius: accuracy,
             color: '#2563eb',
-            weight: 1,
-            opacity: 0.22,
-            fillColor: '#2563eb',
-            fillOpacity: 0.08,
+            weight: 1.5,
+            opacity: 0.55,
+            fillColor: '#3b82f6',
+            fillOpacity: 0.1,
+            className: 'user-accuracy-ring',
             interactive: false
           }).addTo(layers.accuracy);
         } else {
@@ -2225,24 +2298,27 @@
       }
 
       if (!state.userMarker.getTooltip()) {
-        state.userMarker.bindTooltip('YOU ARE HERE!', {
-          permanent: true,
-          direction: 'top',
-          offset: [0, -17],
-          className: 'user-location-tooltip',
-          opacity: 1
-        });
+        state.userMarker.bindTooltip(
+          '<span class="user-location-label-dot" aria-hidden="true"></span><span>YOU ARE HERE</span>',
+          {
+            permanent: true,
+            direction: 'top',
+            offset: [0, -80],
+            className: 'user-location-tooltip',
+            opacity: 1
+          }
+        );
       }
 
       attachPopup(state.userMarker, buildUserPopup(latlng, accuracy));
+
+      els.locateBtn.classList.add('has-location');
+      els.locateBtn.dataset.tooltip = 'Center on me';
+      els.locateBtn.title = 'Center on my current location';
+      els.locateBtn.setAttribute('aria-label', 'Center on my current location');
     }
 
-    const targetZoom = Math.max(map.getZoom(), 15);
-    if (prefersReducedMotion) {
-      map.setView(latlng, targetZoom);
-    } else {
-      map.flyTo(latlng, targetZoom, { duration: 0.85 });
-    }
+    focusUserLocation(latlng, true);
 
     if (Number.isFinite(accuracy) && accuracy > 200) {
       const readable = accuracy >= 1000 ? `${(accuracy / 1000).toFixed(1)} km` : `${Math.round(accuracy)} m`;

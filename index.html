@@ -18,6 +18,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/icons/icon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png">
+  <link rel="preload" as="image" href="assets/icons/passenger-location.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -87,6 +88,16 @@
         <stop offset="0" stop-color="#334155" stop-opacity=".3"/>
         <stop offset="1" stop-color="#334155" stop-opacity=".18"/>
       </linearGradient>
+      <linearGradient id="passengerPinFill" x1="18" y1="6" x2="48" y2="80" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#60a5fa"/>
+        <stop offset="0.5" stop-color="#2563eb"/>
+        <stop offset="1" stop-color="#1d4ed8"/>
+      </linearGradient>
+      <radialGradient id="passengerPinGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(22 16) rotate(48) scale(26 34)">
+        <stop offset="0" stop-color="#ffffff" stop-opacity=".52"/>
+        <stop offset="0.62" stop-color="#ffffff" stop-opacity=".08"/>
+        <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+      </radialGradient>
       <mask id="driver-icon-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
         <rect width="24" height="24" fill="#ffffff"/>
         <path d="M14.9 9.5h1.3l-2 6.2h-1.3Z" fill="#000000"/>
@@ -315,7 +326,7 @@
 
     <!-- Floating map controls -->
     <div class="map-actions" role="group" aria-label="Map controls">
-      <button type="button" id="locate-btn" class="map-btn" aria-label="Show my current location" data-tooltip="My location" title="Show my current location">
+      <button type="button" id="locate-btn" class="map-btn" aria-label="Show my current location" data-tooltip="Center on me" title="Show my current location">
         <svg class="icon" aria-hidden="true"><use href="#i-locate"></use></svg>
         <span class="btn-spinner" aria-hidden="true"></span>
       </button>
