@@ -1328,10 +1328,15 @@ body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
 }
 
 /* While the GL camera is rotated/tilted, the camera module owns every
-   overlay transform — Leaflet's zoom/pan transitions must not fight it. */
+   overlay transform — Leaflet's zoom/pan transitions must not fight it.
+   Markers/popups/tooltips are screen-upright billboards: the camera sync only
+   ever translates them to their projected anchor, never rotates or skews them,
+   and the CSS `rotate` property is explicitly cleared as a safeguard against
+   any other rule spinning a pin with the basemap. */
 .map-camera-active .leaflet-marker-icon,
 .map-camera-active .leaflet-popup,
 .map-camera-active .leaflet-tooltip {
+  rotate: none !important;
   transition: none !important;
 }
 

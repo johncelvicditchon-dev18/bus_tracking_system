@@ -208,10 +208,14 @@
                  360° and drag up/down to tilt.
        Buttons : compass resets to north-up & flat; tilt toggles the 3D view.
 
+     Rotated / tilted basemap — markers, pins, popups and tooltips do NOT spin
+     with the map: they stay upright on screen and only their anchor points
+     track the map's projected locations. Routes, circles and polygons are
+     redrawn in map space (shadow pane) so they follow the rotated basemap.
+
      Rotation convention (verified against MapLibre's projection): a positive
-     bearing rotates the basemap content counter-clockwise, so overlays that
-     follow the map plane get `rotate(-bearing)`, twisting clockwise lowers
-     the bearing, and dragging right also lowers the bearing.
+     bearing rotates the basemap content counter-clockwise, twisting clockwise
+     lowers the bearing, and dragging right also lowers the bearing.
      ------------------------------------------------------------------------ */
 
   const CAMERA_TUNING = Object.freeze({
@@ -567,18 +571,6 @@
     return [0, 0];
   }
 
-  // Rotate a container-space vector by `degrees` (CSS rotate convention,
-  // positive = clockwise on screen). Used to carry marker-relative anchor
-  // offsets (popupAnchor / tooltipAnchor / tooltip offset) round with the
-  // rotating marker so popups and tooltips stay glued to their pins.
-  function rotateVector(point, degrees) {
-    if (!degrees) return [point[0], point[1]];
-    const rad = (degrees * Math.PI) / 180;
-    const cos = Math.cos(rad);
-    const sin = Math.sin(rad);
-    return [point[0] * cos - point[1] * sin, point[0] * sin + point[1] * cos];
-  }
-
   // The anchor Leaflet measures popup/tooltip placement from (icon-relative
   // for markers, [0,0] otherwise). Sticky tooltips have no source anchor.
   function overlayAnchorOf(overlay) {
@@ -590,28 +582,34 @@
 
   // Per-frame overlay alignment -------------------------------------------
 
-  function syncMarkerOverlay(layer, gl, off, panePos, rotate) {
+  // Place a marker icon as a screen-upright billboard at its GL-projected
+  // ground point. Pins never spin with the basemap (the transform is a pure
+  // translation — no rotate/skew), so only the anchor tip tracks the map and
+  // the pin stays vertical in every bearing/tilt.
+  function placeMarkerUpright(layer, gl, off, panePos) {
     const el = layer.getElement && layer.getElement();
-    if (!el || !layer.getLatLng) return;
+    if (!el || !layer.getLatLng) return false;
     const ll = layer.getLatLng();
-    if (!ll) return;
+    if (!ll) return false;
     const p = gl.project([ll.lng, ll.lat]);
     const icon = layer.options && layer.options.icon;
     const anchor = pointValue(icon && icon.options && icon.options.iconAnchor);
     camera.touchedOverlays.add(el);
     el.style.transformOrigin = anchor[0] + 'px ' + anchor[1] + 'px';
     el.style.transform =
-      `translate3d(${(p.x + off.x - panePos.x).toFixed(1)}px,${(p.y + off.y - panePos.y).toFixed(1)}px,0)` + rotate;
+      `translate3d(${(p.x + off.x - panePos.x).toFixed(2)}px,${(p.y + off.y - panePos.y).toFixed(2)}px,0)`;
+    return true;
   }
 
   // Leaflet places popups with bottom/left plus (for zoom-animated maps) a
   // transform of (geoLayerPoint + popupAnchor). The tail tip always lands on
   // geoLayerPoint + anchor, at local border-box point
   //   q = (round(w/2) - offset.x, marginBottom + h - offset.y)
-  // so we translate by the GL-vs-Leaflet delta and rotate around q. For
+  // so we translate by the GL-vs-Leaflet delta keeping the popup upright
+  // (markers never rotate, so their popup anchor stays unrotated too). For
   // non-zoom-animated maps (reduced motion) Leaflet folds geo+anchor+offset
   // into left/bottom instead, so only the delta is applied as a transform.
-  function syncPopupOverlay(popup, gl, off, rotate, bearing) {
+  function syncPopupOverlay(popup, gl, off) {
     const el = popup._container;
     const ll = popup._latlng;
     if (!el || !ll || !popup._map) return;
@@ -621,9 +619,6 @@
     const dx = p.x + off.x - native.x;
     const dy = p.y + off.y - native.y;
     const anchor = overlayAnchorOf(popup);
-    // The icon (and its popupAnchor point) spins around the latlng with the
-    // map, so the popup's tail target orbits the latlng by -bearing too.
-    const spun = rotateVector(anchor, -bearing);
     const geoLayer = map.latLngToLayerPoint(ll);
     const offset = pointValue(popup.options.offset != null ? popup.options.offset : [0, 7]);
     const w = el.offsetWidth || 0;
@@ -634,15 +629,15 @@
     let tx;
     let ty;
     if (popup._zoomAnimated) {
-      tx = geoLayer.x + spun[0] + dx;
-      ty = geoLayer.y + spun[1] + dy;
+      tx = geoLayer.x + anchor[0] + dx;
+      ty = geoLayer.y + anchor[1] + dy;
     } else {
-      // Leaflet already baked the unrotated anchor into left/bottom.
-      tx = dx + (spun[0] - anchor[0]);
-      ty = dy + (spun[1] - anchor[1]);
+      // Leaflet already baked the anchor into left/bottom.
+      tx = dx;
+      ty = dy;
     }
     el.style.transformOrigin = qx + 'px ' + qy + 'px';
-    el.style.transform = `translate3d(${tx.toFixed(2)}px,${ty.toFixed(2)}px,0)` + rotate;
+    el.style.transform = `translate3d(${tx.toFixed(2)}px,${ty.toFixed(2)}px,0)`;
   }
 
   // Mirror Leaflet's Tooltip._setPosition exactly (direction subtractions,
@@ -680,7 +675,7 @@
 
   const TOOLTIP_DIR_CLASSES = ['leaflet-tooltip-right', 'leaflet-tooltip-left', 'leaflet-tooltip-top', 'leaflet-tooltip-bottom'];
 
-  function syncTooltipOverlay(tooltip, gl, off, rotate, bearing) {
+  function syncTooltipOverlay(tooltip, gl, off) {
     const el = tooltip._container;
     const ll = tooltip._latlng;
     if (!el || !ll || !tooltip._map) return;
@@ -696,12 +691,11 @@
       TOOLTIP_DIR_CLASSES.forEach((cls) => el.classList.remove(cls));
       el.classList.add('leaflet-tooltip-' + layout.dir);
     }
-    // Offset + tooltipAnchor orbit the latlng with the rotating marker; the
-    // tooltip then spins around its arrow contact point (qx, qy).
-    const spun = rotateVector(layout.anchorSum, -bearing);
+    // Markers stay upright, so the tooltip offset/anchor stays unrotated too
+    // and the callout remains readable instead of slanting with the basemap.
     el.style.transformOrigin = layout.qx + 'px ' + layout.qy + 'px';
     el.style.transform =
-      `translate3d(${(geoLayer.x - layout.qx + spun[0] + dx).toFixed(2)}px,${(geoLayer.y - layout.qy + spun[1] + dy).toFixed(2)}px,0)` + rotate;
+      `translate3d(${(geoLayer.x - layout.qx + layout.anchorSum[0] + dx).toFixed(2)}px,${(geoLayer.y - layout.qy + layout.anchorSum[1] + dy).toFixed(2)}px,0)`;
   }
 
   function syncOverlays() {
@@ -711,14 +705,13 @@
       const gl = maplibreMap;
       camera.bearing = normalizeBearing(gl.getBearing());
       camera.pitch = normalizePitch(gl.getPitch());
-      const rotate = camera.bearing ? ` rotate(${-camera.bearing}deg)` : '';
       const panePos = map._getMapPanePos();
       const off = glContainerOffset();
 
       map.eachLayer((layer) => {
-        if (layer instanceof L.Marker) syncMarkerOverlay(layer, gl, off, panePos, rotate);
-        else if (layer instanceof L.Popup) syncPopupOverlay(layer, gl, off, rotate, camera.bearing);
-        else if (layer instanceof L.Tooltip) syncTooltipOverlay(layer, gl, off, rotate, camera.bearing);
+        if (layer instanceof L.Marker) placeMarkerUpright(layer, gl, off, panePos);
+        else if (layer instanceof L.Popup) syncPopupOverlay(layer, gl, off);
+        else if (layer instanceof L.Tooltip) syncTooltipOverlay(layer, gl, off);
       });
 
       drawShadowVectors(panePos);
@@ -2098,6 +2091,27 @@
       cameraPanBy(offset, options);
       return this;
     };
+
+    // Leaflet repositions marker icons itself whenever a marker moves
+    // (setLatLng / live GPS updates), a view reset fires or an icon is added.
+    // On a rotated/tilted map that stock north-up math would drop the pin at
+    // its unrotated spot for several frames until the next overlay sync, so a
+    // moving bus appeared to jump/slide. Route every Leaflet marker placement
+    // through the same upright GL projection so pins stay glued to their
+    // anchor at all times. (All app markers are divIcons without shadows.)
+    if (!L.Marker.prototype.__wmUprightPlacement) {
+      const nativeMarkerSetPos = L.Marker.prototype._setPos;
+      L.Marker.prototype._setPos = function (pos) {
+        if (!camera.active || !cameraAvailable() || this._map !== map) {
+          return nativeMarkerSetPos.call(this, pos);
+        }
+        const placed = placeMarkerUpright(this, maplibreMap, glContainerOffset(), map._getMapPanePos());
+        if (!placed) return nativeMarkerSetPos.call(this, pos);
+        // Bound popups/tooltips need one overlay sync on the next frame.
+        camera.dirty = true;
+      };
+      L.Marker.prototype.__wmUprightPlacement = true;
+    }
 
     // Overlays opened, closed or repositioned outside a GL render need a
     // sync on the next frame (flash-free: rAF runs before paint).
