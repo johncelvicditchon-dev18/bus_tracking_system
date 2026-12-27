@@ -1312,6 +1312,17 @@ body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
   color: #ffffff;
 }
 
+/* While the camera module owns the view the map always shows the grab
+   cursor; grabbing while a pan/rotate gesture is in flight. */
+#map.map-camera-active {
+  cursor: grab;
+}
+
+#map.map-camera-active.map-panning,
+#map.map-camera-active.map-rotating {
+  cursor: grabbing;
+}
+
 #map.map-rotating {
   cursor: grabbing;
 }
