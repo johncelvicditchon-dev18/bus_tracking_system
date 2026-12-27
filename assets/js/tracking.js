@@ -644,7 +644,7 @@
       const meters = passengerBusDistance(nextBus);
       const distanceLabel = formatBusDistance(meters);
       distance.hidden = !distanceLabel;
-      distanceText.textContent = distanceLabel ? `${distanceLabel} away` : '';
+      distanceText.textContent = distanceLabel ? `${distanceLabel} away from your position` : '';
       updatedText.textContent = `Updated ${formatRelative(nextBus.updatedAt)}`;
     }
 
