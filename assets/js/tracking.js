@@ -19,6 +19,18 @@
   const layers = bridge.layers;
   const showToast = bridge.showToast;
 
+  const createHeadingTracker = typeof bridge.createHeadingTracker === 'function'
+    ? bridge.createHeadingTracker
+    : function () {
+        return {
+          reset() {},
+          update() { return { moving: false, heading: null }; }
+        };
+      };
+  const setMarkerDirection = typeof bridge.setMarkerDirection === 'function'
+    ? bridge.setMarkerDirection
+    : function () {};
+
   const $ = (selector, root = document) => root.querySelector(selector);
 
   const PLATE_RE = /^[A-Z0-9][A-Z0-9 -]{2,13}[A-Z0-9]$/;
@@ -123,6 +135,11 @@
     pendingFix: null,
     error: ''
   };
+
+  // Direction arrows: one movement/heading tracker per live bus marker plus one
+  // for the driver's own OFF TRAVEL marker (fed by rememberDriverFix).
+  const driverHeadingTracker = createHeadingTracker();
+  let driverDirectionTimer = null;
 
   /* ------------------------------------------------------------------------
      Generic helpers
@@ -544,6 +561,11 @@
         '<circle cx="32" cy="31.8" r="17.6" fill="none" stroke="#dbe8ff" stroke-width="1"/>' +
         '</svg>' +
         '<svg class="bus-marker-bus" viewBox="0 0 128 96" focusable="false"><use href="#i-bus-3d"></use></svg>' +
+        '<span class="marker-heading" aria-hidden="true">' +
+        '<svg class="marker-heading-arrow" viewBox="0 0 12 12" focusable="false">' +
+        '<path d="M6 0.8 11.2 10.6 6 8.6 0.8 10.6Z"/>' +
+        '</svg>' +
+        '</span>' +
         '</span>' +
         '<span class="bus-marker-anchor" aria-hidden="true"></span>' +
         '</div>',
@@ -630,6 +652,21 @@
     return { card, update };
   }
 
+  // Feed a live bus record into its direction tracker. Backend speed is km/h;
+  // the tracker works in m/s. Device heading wins when present, otherwise the
+  // bearing between updates is used.
+  function updateBusTracker(tracker, bus) {
+    const speedKmh = bus.speed === null || bus.speed === undefined ? null : Number(bus.speed);
+    const speedMs = Number.isFinite(speedKmh) && speedKmh >= 0 ? speedKmh / 3.6 : null;
+    return tracker.update({
+      lat: Number(bus.lat),
+      lng: Number(bus.lng),
+      heading: bus.heading,
+      speed: speedMs,
+      time: Date.now()
+    });
+  }
+
   function updateBusMarkers() {
     if (!state.user) return;
     const visible = state.buses.filter((bus) => {
@@ -659,17 +696,23 @@
         });
         marker.bindPopup(L.popup(popupOptions()).setContent(popup.card));
         marker.addTo(layers.buses);
+        const headingTracker = createHeadingTracker();
+        const direction = updateBusTracker(headingTracker, bus);
+        setMarkerDirection(marker, direction.heading, direction.moving);
         entry = {
           marker,
           plateNumber: bus.plateNumber,
           title: `Live bus ${bus.plateNumber || ''}`.trim(),
-          updatePopup: popup.update
+          updatePopup: popup.update,
+          headingTracker
         };
         state.busMarkers.set(id, entry);
         return;
       }
 
+      const direction = updateBusTracker(entry.headingTracker, bus);
       entry.marker.setLatLng(latlng);
+      setMarkerDirection(entry.marker, direction.heading, direction.moving);
       entry.updatePopup(bus);
       if (entry.marker.isPopupOpen()) {
         const openPopup = entry.marker.getPopup();
@@ -1179,10 +1222,30 @@
     const lng = Number(fix.lng);
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return;
     const accuracy = fix.accuracy === null || fix.accuracy === undefined ? null : Number(fix.accuracy);
+    const headingRaw = fix.heading === null || fix.heading === undefined ? NaN : Number(fix.heading);
+    const heading = Number.isFinite(headingRaw) && headingRaw >= 0 && headingRaw < 360 ? headingRaw : null;
+    // Driver fixes from tracking carry speed in km/h; locations forwarded from
+    // app.js carry coords.speed in m/s as `speedMs`.
+    let speedMs = null;
+    const bridgeSpeed = fix.speedMs === null || fix.speedMs === undefined ? NaN : Number(fix.speedMs);
+    const fixSpeed = fix.speed === null || fix.speed === undefined ? NaN : Number(fix.speed);
+    if (Number.isFinite(bridgeSpeed) && bridgeSpeed >= 0) speedMs = bridgeSpeed;
+    else if (Number.isFinite(fixSpeed) && fixSpeed >= 0) speedMs = fixSpeed / 3.6;
+    const now = Date.now();
+    const direction = driverHeadingTracker.update({
+      lat,
+      lng,
+      heading,
+      speed: speedMs,
+      time: now
+    });
     state.driverLocation = {
       lat,
       lng,
-      accuracy: Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null
+      accuracy: Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null,
+      heading: direction.heading,
+      moving: direction.moving,
+      updatedAt: now
     };
   }
 
@@ -1212,6 +1275,11 @@
         '<circle cx="32" cy="31.8" r="17.6" fill="none" stroke="#e2e8f0" stroke-width="1"/>' +
         '</svg>' +
         '<svg class="bus-marker-bus driver-off-marker-bus" viewBox="0 0 128 96" focusable="false"><use href="#i-bus-3d"></use></svg>' +
+        '<span class="marker-heading" aria-hidden="true">' +
+        '<svg class="marker-heading-arrow" viewBox="0 0 12 12" focusable="false">' +
+        '<path d="M6 0.8 11.2 10.6 6 8.6 0.8 10.6Z"/>' +
+        '</svg>' +
+        '</span>' +
         '</span>' +
         '<span class="bus-marker-anchor driver-off-marker-anchor" aria-hidden="true"></span>' +
         '</div>',
@@ -1244,12 +1312,39 @@
   }
 
   function hideDriverOffTravelMarker() {
+    if (driverDirectionTimer !== null) {
+      window.clearTimeout(driverDirectionTimer);
+      driverDirectionTimer = null;
+    }
     if (state.driverOffMarker) {
       const layer = layers.driver || map;
       layer.removeLayer(state.driverOffMarker);
     }
     state.driverOffMarker = null;
     state.driverOffPopup = null;
+  }
+
+  // The OFF TRAVEL marker only receives location on demand (no continuous GPS
+  // watch), so its direction arrow expires unless fresh movement keeps it alive.
+  function applyDriverOffMarkerDirection() {
+    if (driverDirectionTimer !== null) {
+      window.clearTimeout(driverDirectionTimer);
+      driverDirectionTimer = null;
+    }
+    const marker = state.driverOffMarker;
+    const location = state.driverLocation;
+    if (!marker || !location) return;
+    const moving = location.moving === true;
+    setMarkerDirection(marker, location.heading, moving);
+    if (!moving) return;
+    driverDirectionTimer = window.setTimeout(() => {
+      driverDirectionTimer = null;
+      if (state.driverLocation) {
+        state.driverLocation.moving = false;
+        state.driverLocation.heading = null;
+      }
+      if (state.driverOffMarker) setMarkerDirection(state.driverOffMarker, null, false);
+    }, 6500);
   }
 
   function syncDriverOffTravelMarker() {
@@ -1283,10 +1378,12 @@
       if (markerEl) markerEl.setAttribute('aria-label', 'Your location — OFF TRAVEL');
       state.driverOffMarker = marker;
       state.driverOffPopup = popup;
+      applyDriverOffMarkerDirection();
       return;
     }
 
     state.driverOffMarker.setLatLng(latlng);
+    applyDriverOffMarkerDirection();
     if (state.driverOffPopup) state.driverOffPopup.update();
     if (state.driverOffMarker.isPopupOpen()) {
       const openPopup = state.driverOffMarker.getPopup();
@@ -1330,6 +1427,7 @@
     travel.fixAt = 0;
     travel.lastSentAt = 0;
     travel.error = '';
+    driverHeadingTracker.reset();
     hideDriverOffTravelMarker();
     state.driverLocation = null;
   }

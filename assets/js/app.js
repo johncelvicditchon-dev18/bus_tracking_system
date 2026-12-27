@@ -582,10 +582,43 @@
 
   // Per-frame overlay alignment -------------------------------------------
 
+  // The small direction arrow inside a pin head (passenger / live bus / driver)
+  // is the only part of a marker that turns: the icon itself stays a screen-
+  // upright billboard, while the arrow rotates to `heading - camera.bearing`
+  // (CSS clockwise degrees, matching the compass needle convention) so it keeps
+  // pointing along the direction of travel on a rotated/tilted map.
+  function applyMarkerHeadingTransform(el, bearing) {
+    if (!el) return;
+    const dir = el.__wmHeading;
+    if (!dir) return;
+    let headingEl = el.__wmHeadingEl;
+    if (!headingEl) {
+      headingEl = el.querySelector ? el.querySelector('.marker-heading') : null;
+      el.__wmHeadingEl = headingEl;
+    }
+    if (!headingEl) return;
+    const angle = dir.deg - (Number(bearing) || 0);
+    headingEl.style.transform = `rotate(${angle.toFixed(2)}deg)`;
+  }
+
+  function setMarkerDirection(marker, heading, moving) {
+    const el = marker && marker.getElement ? marker.getElement() : null;
+    if (!el) return;
+    const deg = Number(heading);
+    const hasHeading = heading !== null && heading !== undefined && Number.isFinite(deg);
+    if (hasHeading) {
+      el.__wmHeading = { deg: ((deg % 360) + 360) % 360 };
+    }
+    el.classList.toggle('is-moving', moving === true && hasHeading);
+    const bearing = camera.active && cameraAvailable() ? normalizeBearing(maplibreMap.getBearing()) : 0;
+    applyMarkerHeadingTransform(el, bearing);
+  }
+
   // Place a marker icon as a screen-upright billboard at its GL-projected
   // ground point. Pins never spin with the basemap (the transform is a pure
   // translation — no rotate/skew), so only the anchor tip tracks the map and
-  // the pin stays vertical in every bearing/tilt.
+  // the pin stays vertical in every bearing/tilt. The direction arrow inside
+  // the pin head follows the camera bearing in the same pass.
   function placeMarkerUpright(layer, gl, off, panePos) {
     const el = layer.getElement && layer.getElement();
     if (!el || !layer.getLatLng) return false;
@@ -598,6 +631,7 @@
     el.style.transformOrigin = anchor[0] + 'px ' + anchor[1] + 'px';
     el.style.transform =
       `translate3d(${(p.x + off.x - panePos.x).toFixed(2)}px,${(p.y + off.y - panePos.y).toFixed(2)}px,0)`;
+    applyMarkerHeadingTransform(el, gl.getBearing());
     return true;
   }
 
@@ -824,6 +858,8 @@
             if (typeof layer._setPos === 'function' && layer._map && layer.getLatLng) {
               layer._setPos(layer._map.latLngToLayerPoint(layer.getLatLng()));
             }
+            // Native Leaflet overlays are north-up, so only the heading rotation remains.
+            applyMarkerHeadingTransform(el, 0);
           }
         } else if (layer instanceof L.Popup || layer instanceof L.Tooltip) {
           if (layer._container) {
@@ -3825,6 +3861,11 @@
         '<circle cx="32" cy="31.8" r="17.6" fill="none" stroke="#dbe8ff" stroke-width="1"/>' +
         '</svg>' +
         '<img class="user-location-person" src="assets/icons/passenger-location.png" alt="" width="216" height="488" draggable="false">' +
+        '<span class="marker-heading" aria-hidden="true">' +
+        '<svg class="marker-heading-arrow" viewBox="0 0 12 12" focusable="false">' +
+        '<path d="M6 0.8 11.2 10.6 6 8.6 0.8 10.6Z"/>' +
+        '</svg>' +
+        '</span>' +
         '</span>' +
         '<span class="user-location-anchor" aria-hidden="true"></span>' +
         '</div>',
@@ -4297,22 +4338,160 @@
 
   const passengerStabilizer = createGpsStabilizer();
 
+  // Movement + direction tracker ------------------------------------------------
+  // Feeds the direction arrow inside a marker (passenger, live bus, driver):
+  // combines GPS speed/heading with the bearing between successive fixes so the
+  // arrow appears only while its owner is really moving — a valid device heading
+  // wins, otherwise the displacement bearing is used. The arrow lingers briefly
+  // between fixes and hides once movement stops.
+  const HEADING_TUNING = Object.freeze({
+    minSpeed: 0.6,        // m/s (~2.2 km/h) — reported speed that means "moving"
+    stopSpeed: 0.3,       // m/s — reported speed below which movement is over
+    minMoveMeters: 1.2,   // m — displacement needed to derive a fix-to-fix bearing
+    lingerMs: 4500,       // ms — keep the arrow between noisy/slow fixes
+    maxGapMs: 120000      // ms — never derive a bearing across a stale gap
+  });
+
+  function headingBearing(a, b) {
+    const lat1 = (a.lat * Math.PI) / 180;
+    const lat2 = (b.lat * Math.PI) / 180;
+    const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+    const y = Math.sin(dLng) * Math.cos(lat2);
+    const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+    return (Math.atan2(y, x) * 180) / Math.PI;
+  }
+
+  function headingDistance(a, b) {
+    const radius = 6371000;
+    const lat1 = (a.lat * Math.PI) / 180;
+    const lat2 = (b.lat * Math.PI) / 180;
+    const dLat = lat2 - lat1;
+    const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+    return 2 * radius * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+
+  function createHeadingTracker() {
+    let moving = false;
+    let heading = null;
+    let anchor = null;
+    let lastMoveAt = 0;
+
+    function reset() {
+      moving = false;
+      heading = null;
+      anchor = null;
+      lastMoveAt = 0;
+    }
+
+    function snapshot() {
+      return { moving: moving && heading !== null, heading };
+    }
+
+    return {
+      reset,
+      // sample: { lat, lng, heading? (deg), speed? (m/s), allowDerived?, time? }
+      update(sample) {
+        const lat = Number(sample && sample.lat);
+        const lng = Number(sample && sample.lng);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+          return snapshot();
+        }
+        const rawTime = Number(sample.time);
+        const now = Number.isFinite(rawTime) && rawTime > 0 ? rawTime : Date.now();
+        const pos = { lat, lng };
+        const speed = sample.speed === null || sample.speed === undefined ? null : Number(sample.speed);
+        const hasSpeed = speed !== null && Number.isFinite(speed) && speed >= 0;
+        const rawHeading = sample.heading === null || sample.heading === undefined ? null : Number(sample.heading);
+        const hasHeading = rawHeading !== null && Number.isFinite(rawHeading) && rawHeading >= 0 && rawHeading < 360;
+
+        let derivedBearing = null;
+        if (sample.allowDerived !== false) {
+          if (!anchor) {
+            anchor = { lat, lng, t: now };
+          } else {
+            const gap = now - anchor.t;
+            if (gap > HEADING_TUNING.maxGapMs || gap < 0) {
+              anchor = { lat, lng, t: now };
+            } else if (headingDistance(anchor, pos) >= HEADING_TUNING.minMoveMeters) {
+              derivedBearing = ((headingBearing(anchor, pos) % 360) + 360) % 360;
+              anchor = { lat, lng, t: now };
+            }
+          }
+        } else if (hasSpeed && speed < HEADING_TUNING.stopSpeed) {
+          // Clearly parked: reset the bearing anchor for the next departure.
+          anchor = { lat, lng, t: now };
+        }
+
+        let nextMoving;
+        if (hasSpeed && speed >= HEADING_TUNING.minSpeed) {
+          nextMoving = true;
+          lastMoveAt = now;
+        } else if (hasSpeed && speed < HEADING_TUNING.stopSpeed) {
+          // A reported stop is trusted over raw position noise.
+          nextMoving = false;
+        } else if (derivedBearing !== null) {
+          nextMoving = true;
+          lastMoveAt = now;
+        } else {
+          nextMoving = moving && now - lastMoveAt <= HEADING_TUNING.lingerMs;
+        }
+
+        if (nextMoving) {
+          if (hasHeading) heading = rawHeading;
+          else if (derivedBearing !== null) heading = derivedBearing;
+        }
+        moving = nextMoving;
+        return snapshot();
+      }
+    };
+  }
+
+  const passengerHeading = createHeadingTracker();
+
+  // Geolocation fields are nullable: Number(null) would silently turn a missing
+  // speed/heading into 0 (which reads as "parked" / "due north"), so guard them.
+  function optionalNumber(value) {
+    if (value === null || value === undefined || value === '') return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  }
+
   function parsePosition(position) {
     const coords = (position && position.coords) || {};
     const lat = Number(coords.latitude);
     const lng = Number(coords.longitude);
-    const accuracy = Number(coords.accuracy);
-    const speed = Number(coords.speed);
+    const accuracy = optionalNumber(coords.accuracy);
+    const speed = optionalNumber(coords.speed);
+    const heading = optionalNumber(coords.heading);
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
     return {
       latlng: L.latLng(lat, lng),
-      accuracy: Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null,
-      speed: Number.isFinite(speed) && speed >= 0 ? speed : null
+      accuracy: accuracy !== null && accuracy >= 0 ? accuracy : null,
+      speed: speed !== null && speed >= 0 ? speed : null,
+      heading: heading !== null && heading >= 0 && heading < 360 ? heading : null
     };
+  }
+
+  // Feed the passenger's direction arrow from a fresh GPS fix. `realMove` says
+  // the stabilizer confirmed the position change (so displacement can be trusted
+  // even when the device does not report speed/heading).
+  function syncPassengerHeading(latlng, fix, realMove, time) {
+    if (!state.userMarker) return;
+    const result = passengerHeading.update({
+      lat: latlng.lat,
+      lng: latlng.lng,
+      heading: fix.heading,
+      speed: fix.speed,
+      allowDerived: fix.speed !== null || realMove === true,
+      time
+    });
+    setMarkerDirection(state.userMarker, result.heading, result.moving);
   }
 
   function stopUserLocationWatch() {
     passengerStabilizer.reset();
+    passengerHeading.reset();
     if (state.locationWatchId === null) return;
     try {
       navigator.geolocation.clearWatch(state.locationWatchId);
@@ -4338,6 +4517,7 @@
 
   function updatePassengerMarker(latlng, accuracy) {
     if (isDriverSession()) {
+      passengerHeading.reset();
       if (state.userMarker) {
         map.removeLayer(state.userMarker);
         state.userMarker = null;
@@ -4354,6 +4534,7 @@
     state.userAccuracyValue = Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null;
 
     if (!state.userMarker) {
+      passengerHeading.reset();
       state.userMarker = L.marker(latlng, {
         icon: createUserMarkerIcon(),
         title: 'Your current location',
@@ -4441,14 +4622,19 @@
     // listeners (bus distances) receive the same settled position.
     const stabilized = passengerStabilizer.accept(fix.latlng.lat, fix.latlng.lng, fix.accuracy, fix.speed);
     const displayLatLng = L.latLng(stabilized.lat, stabilized.lng);
-    state.lastLocationAt = Date.now();
+    const now = Date.now();
+    state.lastLocationAt = now;
     // The marker/ring refresh every fix, but the pin itself only moves when the
     // stabilizer reports real movement (or settles after a small relocation).
     updatePassengerMarker(displayLatLng, fix.accuracy);
+    // Direction arrow tracks the raw fixes (not the frozen pin) so it can follow
+    // slow movement even while the stabilizer holds the pin still. Coarse fixes
+    // the stabilizer rejected never change the arrow.
+    if (stabilized.accepted) syncPassengerHeading(fix.latlng, fix, stabilized.moved, now);
     const displaced = state.userLatLng ? state.userLatLng.distanceTo(displayLatLng) : Infinity;
     if (stabilized.moved || !state.userLatLng || displaced >= 5) {
       state.userLatLng = displayLatLng;
-      notifyUserLocation(displayLatLng, fix.accuracy);
+      notifyUserLocation(displayLatLng, fix.accuracy, { heading: fix.heading, speed: fix.speed });
     }
     followUserLocation(state.userLatLng);
   }
@@ -4564,11 +4750,14 @@
     locateUser({ auto: true });
   }
 
-  function notifyUserLocation(latlng, accuracy) {
+  function notifyUserLocation(latlng, accuracy, options) {
+    const opts = options || {};
     const detail = {
       lat: latlng.lat,
       lng: latlng.lng,
-      accuracy: Number.isFinite(accuracy) ? accuracy : null
+      accuracy: Number.isFinite(accuracy) ? accuracy : null,
+      heading: Number.isFinite(opts.heading) ? opts.heading : null,
+      speedMs: Number.isFinite(opts.speed) ? opts.speed : null
     };
     state.locationListeners.slice().forEach((listener) => {
       try {
@@ -4603,7 +4792,7 @@
       return;
     }
 
-    const { latlng, accuracy } = fix;
+    const { latlng, accuracy, speed, heading } = fix;
     state.userLatLng = latlng;
     state.lastLocationAt = Date.now();
     state.locationWatchErrorShown = false;
@@ -4617,12 +4806,13 @@
       updatePassengerMarker(latlng, accuracy);
     } else {
       updatePassengerMarker(latlng, accuracy);
+      syncPassengerHeading(latlng, fix, true, Date.now());
       startUserLocationWatch();
     }
 
     state.followUserLocation = !isDriverSession();
     focusUserLocation(latlng, true);
-    notifyUserLocation(latlng, accuracy);
+    notifyUserLocation(latlng, accuracy, { heading, speed });
 
     if (Number.isFinite(accuracy) && accuracy > 200) {
       const readable = accuracy >= 1000 ? `${(accuracy / 1000).toFixed(1)} km` : `${Math.round(accuracy)} m`;
@@ -5762,6 +5952,8 @@
     hideToast,
     formatDistance,
     createGpsStabilizer,
+    createHeadingTracker,
+    setMarkerDirection,
     clearMode,
     hideTopResults,
     prefersReducedMotion,

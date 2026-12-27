@@ -683,6 +683,64 @@ body[data-role="guest"] .leaflet-control-container {
   overflow: visible;
 }
 
+/* Direction tracker arrow inside the pin head (passenger, live bus, off-travel
+   driver). It stays hidden until the marker's owner is moving; the wrapper is
+   rotated inline to `heading - camera bearing` so the arrow keeps pointing along
+   the direction of travel while the map rotates or tilts. */
+.marker-heading {
+  position: absolute;
+  left: 50%;
+  top: 31.8px;
+  z-index: 2;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+
+.marker-heading-arrow {
+  position: absolute;
+  left: -6px;
+  top: -22px;
+  width: 12px;
+  height: 12px;
+  display: block;
+  overflow: visible;
+  transform: scale(0.55);
+  transform-origin: 50% 50%;
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.38));
+}
+
+.marker-heading-arrow path {
+  fill: var(--marker-heading-color, #1d4ed8);
+  stroke: #ffffff;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  paint-order: stroke fill;
+}
+
+.user-location-marker {
+  --marker-heading-color: #1d4ed8;
+}
+
+.bus-marker {
+  --marker-heading-color: #0b8766;
+}
+
+.driver-off-marker {
+  --marker-heading-color: #475569;
+}
+
+.waypoint-div-icon.is-moving .marker-heading {
+  opacity: 1;
+}
+
+.waypoint-div-icon.is-moving .marker-heading-arrow {
+  transform: scale(1);
+}
+
 .user-location-anchor,
 .bus-marker-anchor {
   position: absolute;
