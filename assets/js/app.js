@@ -11,6 +11,7 @@
   const CONFIG = Object.freeze({
     defaultCenter: [8.0611, 123.7517], // Tangub City, Misamis Occidental — default camera only, never presented as user location
     defaultZoom: 18, // Leaflet zoom 18 = map zoom 17 — 50 m ground-level scale on the zoom-distance readout
+    landingZoom: 15.75, // Old city-scale satellite backdrop behind the guest landing card
     defaultBasemap: 'satellite', // 'satellite' = Esri imagery + OpenStreetMap overlay, 'map' = OpenFreeMap streets
     vectorStyleUrl: 'https://tiles.openfreemap.org/styles/liberty',
     vectorAttribution:
@@ -90,7 +91,10 @@
   }
 
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const initialZoom = CONFIG.defaultZoom;
+  const landingZoom =
+    window.innerWidth < 1000 ? Math.max(13, CONFIG.landingZoom - 0.5) : CONFIG.landingZoom;
+  const initialZoom =
+    document.body.dataset.role === 'guest' ? landingZoom : CONFIG.defaultZoom;
   const ZOOM_DISTANCE_WIDTH = 110; // px span used to measure the current ground distance
 
   /* ------------------------------------------------------------------------
@@ -4852,6 +4856,23 @@
     updateZoomDistanceLabel();
   }
 
+  // Keep the guest landing on its old city-scale satellite backdrop, while a
+  // signed-in session switches to the 50 m default view until auto-location
+  // centers on the user's fresh GPS fix.
+  function syncRoleView(role) {
+    if (role === 'guest') {
+      if (!state.userLatLng && Math.abs(map.getZoom() - landingZoom) > 0.01) {
+        map.setView(CONFIG.defaultCenter, landingZoom, { animate: false });
+      }
+      updateZoomDistanceLabel();
+      return;
+    }
+    if (!state.userLatLng && !state.locating && map.getZoom() < CONFIG.defaultZoom) {
+      map.setView(CONFIG.defaultCenter, CONFIG.defaultZoom, { animate: false });
+    }
+    updateZoomDistanceLabel();
+  }
+
   function autoLocateUser(options) {
     const force = Boolean(options && options.force === true);
     // A request is already in flight; its success handler will center the map.
@@ -6034,6 +6055,7 @@
     map,
     L,
     layers,
+    syncRoleView,
     autoLocateUser,
     locateUser,
     onUserLocation(callback) {

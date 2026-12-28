@@ -339,6 +339,7 @@
     state.user = user || null;
     const role = state.user ? state.user.role : 'guest';
     document.body.dataset.role = role;
+    if (typeof bridge.syncRoleView === 'function') bridge.syncRoleView(role);
 
     els.accountSignin.hidden = Boolean(state.user);
     els.accountChip.hidden = !state.user;
