@@ -883,7 +883,7 @@ body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
 }
 
 /* --------------------------------------------------------------------------
-   Top dock (brand + search)
+   Top dock (search + account)
    -------------------------------------------------------------------------- */
 
 .top-dock {
@@ -896,40 +896,6 @@ body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
   gap: 10px;
   width: min(860px, calc(100vw - 32px));
   pointer-events: none;
-}
-
-.brand {
-  flex: none;
-  height: 54px;
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  padding: 0 16px 0 9px;
-  border-radius: var(--radius-bar);
-  background: var(--surface);
-  border: 1px solid rgba(15, 23, 42, 0.07);
-  box-shadow: var(--shadow-bar);
-  backdrop-filter: blur(16px);
-  pointer-events: auto;
-  user-select: none;
-}
-
-.brand-mark {
-  width: 36px;
-  height: 36px;
-  display: block;
-  flex: none;
-  border-radius: 10px;
-  object-fit: contain;
-  filter: drop-shadow(0 4px 9px rgba(20, 60, 160, 0.28));
-}
-
-.brand-name {
-  font-size: 16px;
-  font-weight: 800;
-  letter-spacing: -0.035em;
-  color: var(--ink);
-  white-space: nowrap;
 }
 
 .search-wrap {
@@ -2618,24 +2584,6 @@ body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
     width: auto;
   }
 
-  .brand {
-    width: 48px;
-    height: 48px;
-    padding: 0;
-    justify-content: center;
-    border-radius: 16px;
-  }
-
-  .brand-mark {
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
-  }
-
-  .brand-name {
-    display: none;
-  }
-
   .search-bar {
     height: 48px;
     padding: 0 4px 0 2px;
@@ -2869,11 +2817,6 @@ body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
     left: max(8px, env(safe-area-inset-left));
     right: max(8px, env(safe-area-inset-right));
     top: max(8px, env(safe-area-inset-top));
-  }
-
-  .brand {
-    width: 46px;
-    height: 46px;
   }
 
   .search-bar {
