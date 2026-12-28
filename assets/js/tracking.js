@@ -335,6 +335,7 @@
 
   function applyUser(user) {
     const previous = state.user;
+    const sameUser = Boolean(previous && user && String(previous.id) === String(user.id));
     state.user = user || null;
     const role = state.user ? state.user.role : 'guest';
     document.body.dataset.role = role;
@@ -343,8 +344,12 @@
     els.accountChip.hidden = !state.user;
     els.busesBtn.hidden = !state.user;
 
-    state.passengerLocation = null;
-    state.passengerLocationError = null;
+    // Keep live passenger distances when the same account profile is refreshed
+    // (for example after saving a new full name); only clear on account change.
+    if (!sameUser) {
+      state.passengerLocation = null;
+      state.passengerLocationError = null;
+    }
 
     if (!state.user) {
       if (previous) {
@@ -1943,9 +1948,11 @@
 
     renderRoleViews();
     refreshBuses();
-    // Locate after the panel has its final size so the passenger pin settles in
-    // the visible map area above the mobile bottom sheet.
-    bridge.autoLocateUser();
+    // Locate after the panel has its final size so the signed-in user's fresh
+    // real-time GPS fix settles in the visible map area above the bottom sheet.
+    if (typeof bridge.autoLocateUser === 'function') {
+      bridge.autoLocateUser({ force: true });
+    }
   }
 
   function closePanel() {
@@ -2153,6 +2160,8 @@
     }
 
     startLiveUpdates();
+    // Auto-locate the signed-in passenger or driver immediately after login
+    // (including the post-auth redirect back to the map with ?welcome=1).
     if (typeof bridge.autoLocateUser === 'function') bridge.autoLocateUser();
     if (isDriver() && user.travelActive && !travel.active) resumeTravel();
 

@@ -10,7 +10,7 @@
 
   const CONFIG = Object.freeze({
     defaultCenter: [8.0611, 123.7517], // Tangub City, Misamis Occidental — default camera only, never presented as user location
-    defaultZoom: 15.75, // Leaflet zoom 15.75 = map zoom 14.75, matching the reference city-scale satellite view; smaller screens start one step wider
+    defaultZoom: 18, // Leaflet zoom 18 = map zoom 17 — 50 m ground-level scale on the zoom-distance readout
     defaultBasemap: 'satellite', // 'satellite' = Esri imagery + OpenStreetMap overlay, 'map' = OpenFreeMap streets
     vectorStyleUrl: 'https://tiles.openfreemap.org/styles/liberty',
     vectorAttribution:
@@ -62,6 +62,7 @@
     pinBtn: $('#pin-btn'),
     zoomIn: $('#zoom-in'),
     zoomOut: $('#zoom-out'),
+    zoomDistance: $('#zoom-distance'),
     hint: $('#map-hint'),
     hintIcon: $('#map-hint-icon'),
     hintText: $('#map-hint-text'),
@@ -89,8 +90,8 @@
   }
 
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const initialZoom =
-    window.innerWidth < 1000 ? Math.max(13, CONFIG.defaultZoom - 0.5) : CONFIG.defaultZoom;
+  const initialZoom = CONFIG.defaultZoom;
+  const ZOOM_DISTANCE_WIDTH = 110; // px span used to measure the current ground distance
 
   /* ------------------------------------------------------------------------
      Map + basemap layers
@@ -179,8 +180,6 @@
 
     return layer;
   }
-
-  L.control.scale({ position: 'bottomleft', imperial: false, maxWidth: 110 }).addTo(map);
 
   const layers = {
     accuracy: L.layerGroup().addTo(map),
@@ -308,6 +307,82 @@
 
   function clampZoom(z) {
     return Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), z));
+  }
+
+  // Current zoom-distance readout shown beside the + / − zoom buttons. It
+  // replaces the separate Leaflet scale control and follows the live zoom from
+  // Leaflet (north-up) or the GL camera (rotated/tilted, animated zoom).
+  function displayZoomLevel() {
+    if (cameraAvailable() && camera.active) {
+      try {
+        const glZoom = Number(maplibreMap.getZoom()) + 1;
+        if (Number.isFinite(glZoom)) return glZoom;
+      } catch (error) {
+        // Fall through to Leaflet's zoom if the GL camera is unavailable.
+      }
+    }
+    return map.getZoom();
+  }
+
+  function zoomDistanceMeters(zoom) {
+    const z = Number(zoom);
+    if (!Number.isFinite(z)) return 0;
+    let center = map.getCenter();
+    if (cameraAvailable() && camera.active) {
+      try {
+        const glCenter = maplibreMap.getCenter();
+        if (glCenter && Number.isFinite(glCenter.lat) && Number.isFinite(glCenter.lng)) {
+          center = L.latLng(glCenter.lat, glCenter.lng);
+        }
+      } catch (error) {
+        // Keep Leaflet's center if the GL camera cannot be read.
+      }
+    }
+    const projected = map.project(center, z);
+    const halfSpan = ZOOM_DISTANCE_WIDTH / 2;
+    const left = map.unproject(projected.subtract([halfSpan, 0]), z);
+    const right = map.unproject(projected.add([halfSpan, 0]), z);
+    const meters = map.distance(left, right);
+    return Number.isFinite(meters) && meters > 0 ? meters : 0;
+  }
+
+  function roundZoomDistance(meters) {
+    if (!Number.isFinite(meters) || meters <= 0) return 0;
+    const exponent = Math.floor(Math.log10(meters));
+    const magnitude = Math.pow(10, exponent);
+    const normalized = meters / magnitude; // 1 <= normalized < 10
+    const steps = [1, 2, 3, 5, 10];
+    let best = steps[0];
+    let bestDiff = Infinity;
+    steps.forEach((step) => {
+      const diff = Math.abs(normalized - step);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        best = step;
+      }
+    });
+    return Math.round(best * magnitude * 1000) / 1000;
+  }
+
+  function formatZoomDistance(meters) {
+    const rounded = roundZoomDistance(meters);
+    if (!rounded) return '—';
+    if (rounded >= 1000) return `${rounded / 1000} km`;
+    return `${rounded} m`;
+  }
+
+  function updateZoomDistanceLabel() {
+    if (!els.zoomDistance) return;
+    const meters = zoomDistanceMeters(displayZoomLevel());
+    const rounded = roundZoomDistance(meters);
+    const text = formatZoomDistance(meters);
+    if (state.zoomDistanceText === text && state.zoomDistanceMeters === rounded) return;
+    state.zoomDistanceText = text;
+    state.zoomDistanceMeters = rounded;
+    els.zoomDistance.textContent = text;
+    els.zoomDistance.dataset.meters = String(rounded);
+    els.zoomDistance.setAttribute('aria-label', `Current map scale: ${text}`);
+    els.zoomDistance.title = `Current map scale: ${text}`;
   }
 
   function snapToStep(z, step) {
@@ -792,7 +867,9 @@
   }
 
   function onGlRender() {
-    if (camera.active) syncOverlays();
+    if (!camera.active) return;
+    syncOverlays();
+    updateZoomDistanceLabel();
   }
 
   // Leaflet state ---------------------------------------------------------
@@ -1033,6 +1110,7 @@
         }
       }
     }
+    updateZoomDistanceLabel();
   }
 
   // Core camera move: Leaflet's logical view is set to the target up front
@@ -3350,7 +3428,12 @@
     focusToken: 0,
     directionsOpen: false,
     locating: false,
-    autoLocateAttempted: false,
+    locateToken: 0,
+    locateAuto: false,
+    pendingLocateManual: false,
+    followSuspendedUntil: 0,
+    zoomDistanceText: '',
+    zoomDistanceMeters: 0,
     topController: null,
     topResults: [],
     searchMarker: null,
@@ -4508,7 +4591,7 @@
       state.locationWatchId = navigator.geolocation.watchPosition(
         handleLiveLocationUpdate,
         handleLiveLocationError,
-        { enableHighAccuracy: true, timeout: 20000, maximumAge: 2000 }
+        { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
       );
     } catch (error) {
       state.locationWatchId = null;
@@ -4604,6 +4687,10 @@
   function followUserLocation(latlng) {
     if (!state.followUserLocation || state.mode) return;
     if (document.body.classList.contains('directions-open')) return;
+    // Let an explicit Center on Me fly-to finish before live watch fixes
+    // resume following, otherwise a fix arriving mid-flight would cancel the
+    // recenter/zoom animation and pan at the old zoom.
+    if (performance.now() < (state.followSuspendedUntil || 0)) return;
     const targetZoom = map.getZoom();
     const target = locationViewTarget(latlng, targetZoom);
     if (map.getCenter().distanceTo(target) < 0.5) return;
@@ -4618,6 +4705,14 @@
     const fix = parsePosition(position);
     if (!fix) return;
     state.locationWatchErrorShown = false;
+    if (state.locating) {
+      // A fresh live fix can satisfy an in-flight Center on Me request even when
+      // getCurrentPosition is slow to answer. Claim the request so its pending
+      // callback is ignored, and run the normal success/center flow once.
+      state.locateToken += 1;
+      handleLocationSuccess(position, { auto: state.locateAuto });
+      return;
+    }
     // Stabilize first: the pin stays frozen while the device is stationary and
     // listeners (bus distances) receive the same settled position.
     const stabilized = passengerStabilizer.accept(fix.latlng.lat, fix.latlng.lng, fix.accuracy, fix.speed);
@@ -4658,6 +4753,10 @@
     state.userLatLng = null;
     state.lastLocationAt = 0;
     state.followUserLocation = false;
+    // Abandon any in-flight locate request so its late callback cannot revive
+    // the marker after permission was revoked.
+    state.locateToken += 1;
+    state.pendingLocateManual = false;
     els.locateBtn.classList.remove('has-location');
     els.locateBtn.dataset.tooltip = 'Center on me';
     els.locateBtn.title = 'Show my current location';
@@ -4670,8 +4769,11 @@
   }
 
   function locateUser(options) {
-    if (state.locating) return;
     const auto = Boolean(options && options.auto === true);
+    if (state.locating) {
+      if (!auto) state.pendingLocateManual = true;
+      return;
+    }
 
     if (!('geolocation' in navigator)) {
       notifyUserLocationError({ code: -1, message: 'This browser does not support location detection.' });
@@ -4685,18 +4787,28 @@
       return;
     }
 
+    state.locateToken += 1;
+    state.locateAuto = auto;
+    const token = state.locateToken;
     setLocatingUI(true);
     try {
       navigator.geolocation.getCurrentPosition(
-        (position) => handleLocationSuccess(position, { auto }),
-        (error) => handleLocationError(error, { auto }),
+        (position) => {
+          if (token !== state.locateToken) return;
+          handleLocationSuccess(position, { auto });
+        },
+        (error) => {
+          if (token !== state.locateToken) return;
+          handleLocationError(error, { auto });
+        },
         {
           enableHighAccuracy: true,
-          timeout: 12000,
-          maximumAge: 30000
+          timeout: 15000,
+          maximumAge: 0
         }
       );
     } catch (error) {
+      if (token !== state.locateToken) return;
       setLocatingUI(false);
       notifyUserLocationError({ code: -1, message: 'Your location could not be requested.' });
       if (!auto) showToast('Your location could not be requested. Please try again.', 'error');
@@ -4727,26 +4839,38 @@
   }
 
   function focusUserLocation(latlng, animate) {
-    const targetZoom = Math.max(map.getZoom(), 15);
+    const targetZoom = Math.max(map.getZoom(), CONFIG.defaultZoom);
     const targetCenter = locationViewTarget(latlng, targetZoom);
-    if (!animate || prefersReducedMotion) {
+    const shouldAnimate = Boolean(animate) && !prefersReducedMotion;
+    // Give live-location follows a short quiet window while the camera moves.
+    state.followSuspendedUntil = performance.now() + (shouldAnimate ? 1050 : 120);
+    if (!shouldAnimate) {
       map.setView(targetCenter, targetZoom);
     } else {
       map.flyTo(targetCenter, targetZoom, { duration: 0.85 });
     }
+    updateZoomDistanceLabel();
   }
 
-  function autoLocateUser() {
-    if (state.autoLocateAttempted) {
-      // Opening the account panel brings an already-known position back into
-      // the visible part of the map (passenger pin or driver OFF TRAVEL marker).
-      if (state.userLatLng) {
-        state.followUserLocation = !isDriverSession();
-        focusUserLocation(state.userLatLng, true);
-      }
+  function autoLocateUser(options) {
+    const force = Boolean(options && options.force === true);
+    // A request is already in flight; its success handler will center the map.
+    if (state.locating) return;
+    const now = Date.now();
+    const recent = !force && Boolean(
+      state.userLatLng &&
+      state.lastLocationAt &&
+      now - state.lastLocationAt < 1500
+    );
+    if (recent) {
+      // The panel may have just opened (or finished sliding in): bring the
+      // fresh position into the visible map area without a redundant GPS call.
+      state.followUserLocation = !isDriverSession();
+      focusUserLocation(state.userLatLng, true);
       return;
     }
-    state.autoLocateAttempted = true;
+    // Always request a fresh real-time fix (including after login and whenever
+    // the account panel is opened), never just re-use a cached position.
     locateUser({ auto: true });
   }
 
@@ -4785,10 +4909,12 @@
 
   function handleLocationSuccess(position, options) {
     const auto = Boolean(options && options.auto === true);
+    const pendingManual = state.pendingLocateManual;
+    state.pendingLocateManual = false;
     setLocatingUI(false);
     const fix = parsePosition(position);
     if (!fix) {
-      if (!auto) showToast('Your browser returned an invalid location. Please try again.', 'error');
+      if (!auto || pendingManual) showToast('Your browser returned an invalid location. Please try again.', 'error');
       return;
     }
 
@@ -4805,6 +4931,10 @@
       stopUserLocationWatch();
       updatePassengerMarker(latlng, accuracy);
     } else {
+      // Anchor the stabilizer to this fresh fix so the next watch update cannot
+      // snap the pin back to an older cached position.
+      passengerStabilizer.reset();
+      passengerStabilizer.accept(latlng.lat, latlng.lng, accuracy, speed);
       updatePassengerMarker(latlng, accuracy);
       syncPassengerHeading(latlng, fix, true, Date.now());
       startUserLocationWatch();
@@ -4817,13 +4947,15 @@
     if (Number.isFinite(accuracy) && accuracy > 200) {
       const readable = accuracy >= 1000 ? `${(accuracy / 1000).toFixed(1)} km` : `${Math.round(accuracy)} m`;
       showToast(`Location found, but accuracy is low (about ±${readable}). Move to an open area for a better fix.`, 'info');
-    } else if (!auto) {
+    } else if (!auto || pendingManual) {
       showToast('Centered on your current location.', 'success');
     }
   }
 
   function handleLocationError(error, options) {
     const auto = Boolean(options && options.auto === true);
+    const pendingManual = state.pendingLocateManual;
+    state.pendingLocateManual = false;
     setLocatingUI(false);
     const code = error && typeof error.code === 'number' ? error.code : -1;
     let message = 'Your location could not be determined right now. Please try again.';
@@ -4835,7 +4967,7 @@
       message = 'The location request timed out. Please try again.';
     }
     notifyUserLocationError({ code, message });
-    if (auto) {
+    if (auto && !pendingManual) {
       const info =
         code === 1
           ? 'Allow location access for this site to center the map on you. Tap the locate button anytime to try again.'
@@ -5825,11 +5957,17 @@
 
     // Floating map controls
     els.directionsToggle.addEventListener('click', toggleDirections);
-    els.locateBtn.addEventListener('click', locateUser);
+    els.locateBtn.addEventListener('click', () => locateUser());
     els.pinBtn.addEventListener('click', () => setMode('pin'));
     els.zoomIn.addEventListener('click', () => map.zoomIn());
     els.zoomOut.addEventListener('click', () => map.zoomOut());
     els.hintCancel.addEventListener('click', clearMode);
+
+    // Keep the zoom-distance readout in sync with every zoom/pan path: buttons,
+    // wheel, pinch, double-click, keyboard, fit/fly animations and map APIs.
+    ['zoom', 'zoomanim', 'zoomend', 'move', 'moveend', 'viewreset', 'resize'].forEach((eventName) => {
+      map.on(eventName, updateZoomDistanceLabel);
+    });
 
     // Directions panel
     els.directionsClose.addEventListener('click', closeDirections);
@@ -5872,7 +6010,10 @@
       });
     });
 
-    window.addEventListener('resize', updateMobilePanelOffset);
+    window.addEventListener('resize', () => {
+      updateMobilePanelOffset();
+      updateZoomDistanceLabel();
+    });
     if ('ResizeObserver' in window) {
       const panelObserver = new ResizeObserver(updateMobilePanelOffset);
       panelObserver.observe(els.panel);
@@ -5970,6 +6111,7 @@
     syncRouteFieldsFromState();
     renderRouteState();
     updateMobilePanelOffset();
+    updateZoomDistanceLabel();
     window.requestAnimationFrame(() => map.invalidateSize());
   }
 
