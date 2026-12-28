@@ -24,14 +24,14 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="assets/vendor/maplibre/maplibre-gl.css">
-  <link rel="stylesheet" href="assets/css/styles.css?v=22">
+  <link rel="stylesheet" href="assets/css/styles.css?v=23">
   <script src="assets/vendor/leaflet/leaflet.js" defer></script>
   <script src="assets/vendor/maplibre/maplibre-gl.js" defer></script>
   <script src="assets/vendor/maplibre/leaflet-maplibre-gl.js" defer></script>
   <script src="assets/js/firebase-config.js" defer></script>
   <script src="assets/js/backend.js" defer></script>
-  <script src="assets/js/app.js?v=22" defer></script>
-  <script src="assets/js/tracking.js?v=22" defer></script>
+  <script src="assets/js/app.js?v=23" defer></script>
+  <script src="assets/js/tracking.js?v=23" defer></script>
   <script src="assets/js/pwa.js" defer></script>
 </head>
 <body data-role="guest">
@@ -263,8 +263,28 @@
       </div>
     </section>
 
-    <!-- Search -->
+    <!-- Account + search -->
     <header class="top-dock">
+      <div id="account-slot" class="account-slot">
+        <a id="account-signin" class="account-chip account-chip--guest" href="pages/login.html" aria-label="Sign in to Waypoint" title="Sign in">
+          <span class="account-avatar account-avatar--guest" aria-hidden="true">
+            <svg class="icon"><use href="#i-user"></use></svg>
+          </span>
+          <span class="account-chip-text">
+            <span class="account-name">Sign in</span>
+          </span>
+        </a>
+        <button type="button" id="account-chip" class="account-chip" hidden aria-haspopup="dialog" aria-controls="tracking-panel" aria-expanded="false" title="Open your account panel">
+          <span id="account-avatar" class="account-avatar" aria-hidden="true">
+            <svg class="icon"><use href="#i-user"></use></svg>
+          </span>
+          <span class="account-chip-text">
+            <span id="account-name" class="account-name">Account</span>
+            <span class="account-role"><span class="role-dot" aria-hidden="true"></span><span id="account-role-label">Passenger</span></span>
+          </span>
+        </button>
+      </div>
+
       <div class="search-wrap" id="search-wrap">
         <form id="search-form" class="search-bar" role="search" autocomplete="off" novalidate>
           <button type="submit" id="search-submit" class="search-submit" aria-label="Search" title="Search">
@@ -296,26 +316,6 @@
           </button>
         </form>
         <div id="search-results" class="search-results" hidden></div>
-      </div>
-
-      <div id="account-slot" class="account-slot">
-        <a id="account-signin" class="account-chip account-chip--guest" href="pages/login.html" aria-label="Sign in to Waypoint" title="Sign in">
-          <span class="account-avatar account-avatar--guest" aria-hidden="true">
-            <svg class="icon"><use href="#i-user"></use></svg>
-          </span>
-          <span class="account-chip-text">
-            <span class="account-name">Sign in</span>
-          </span>
-        </a>
-        <button type="button" id="account-chip" class="account-chip" hidden aria-haspopup="dialog" aria-controls="tracking-panel" aria-expanded="false" title="Open your account panel">
-          <span id="account-avatar" class="account-avatar" aria-hidden="true">
-            <svg class="icon"><use href="#i-user"></use></svg>
-          </span>
-          <span class="account-chip-text">
-            <span id="account-name" class="account-name">Account</span>
-            <span class="account-role"><span class="role-dot" aria-hidden="true"></span><span id="account-role-label">Passenger</span></span>
-          </span>
-        </button>
       </div>
     </header>
 
