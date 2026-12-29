@@ -57,13 +57,13 @@
       </div>
 
       <div class="auth-showcase-copy">
-        <p class="auth-showcase-kicker"><span class="live-dot" aria-hidden="true"></span> Join Waypoint · Misamis Occidental</p>
+        <p class="auth-showcase-kicker"><span class="live-dot" aria-hidden="true"></span> Join Waypoint</p>
         <h2>Ride smarter. <em>Drive visible.</em></h2>
-        <p>Create a passenger account to follow every running bus on the live map, or a bus driver account to share your plate number and GPS location with passengers.</p>
+        <p>Track live buses as a passenger, or share your route and GPS as a driver.</p>
         <ul class="auth-showcase-list">
-          <li><span class="feature-icon"><svg class="icon" aria-hidden="true"><use href="#i-user"></use></svg></span> Passengers see running buses move in real time</li>
-          <li><span class="feature-icon"><svg class="icon" aria-hidden="true"><use href="#i-bus"></use></svg></span> Drivers set a plate number and start or end travel in one tap</li>
-          <li><span class="feature-icon"><svg class="icon" aria-hidden="true"><use href="#i-directions"></use></svg></span> Get driving directions straight to a live bus</li>
+          <li><span class="feature-icon"><svg class="icon" aria-hidden="true"><use href="#i-user"></use></svg></span> Real-time bus map</li>
+          <li><span class="feature-icon"><svg class="icon" aria-hidden="true"><use href="#i-bus"></use></svg></span> One-tap driver sharing</li>
+          <li><span class="feature-icon"><svg class="icon" aria-hidden="true"><use href="#i-directions"></use></svg></span> Directions to any bus</li>
         </ul>
       </div>
 
@@ -108,7 +108,7 @@
         <header class="auth-head">
           <p class="auth-eyebrow">Create your account</p>
           <h1>Join Waypoint</h1>
-          <p>Sign up with Gmail. Select Passenger or Bus driver — your role decides what you can do on the map.</p>
+          <p>Use Gmail and choose Passenger or Bus driver.</p>
         </header>
 
         <div id="auth-session" class="auth-session" hidden>
@@ -148,7 +148,7 @@
           <div class="auth-field" data-field="password">
             <div class="auth-field-label-row">
               <label for="password">Password</label>
-             
+              <span id="password-hint" class="auth-field-hint">7 characters</span>
             </div>
             <div class="auth-input-shell">
               <svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg>
@@ -157,19 +157,18 @@
                 <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>
               </button>
             </div>
-            <p id="password-hint" class="auth-field-hint">Exactly 7 characters.</p>
             <p id="password-error" class="auth-field-error" role="alert" hidden></p>
           </div>
 
           <fieldset id="role-fieldset" class="role-fieldset" aria-describedby="role-error">
-            <legend>Choose your access</legend>
+            <legend>Choose your role</legend>
             <div class="role-options">
               <label class="role-option">
                 <input type="radio" name="role" value="passenger">
                 <span class="role-option-body">
                   <span class="role-option-icon" aria-hidden="true"><svg class="icon"><use href="#i-user"></use></svg></span>
                   <strong>Passenger</strong>
-                  <small>Track live buses on the map.</small>
+                  <small>Track live buses</small>
                   <span class="role-option-check" aria-hidden="true"><svg class="icon"><use href="#i-check"></use></svg></span>
                 </span>
               </label>
@@ -178,7 +177,7 @@
                 <span class="role-option-body">
                   <span class="role-option-icon" aria-hidden="true"><svg class="icon"><use href="#i-bus"></use></svg></span>
                   <strong>Bus driver</strong>
-                  <small>Share your bus and live location.</small>
+                  <small>Share bus &amp; location</small>
                   <span class="role-option-check" aria-hidden="true"><svg class="icon"><use href="#i-check"></use></svg></span>
                 </span>
               </label>
@@ -200,12 +199,12 @@
                 <svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg>
                 <input id="plate" name="plate" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="e.g. ABC 1234" maxlength="15" aria-describedby="plate-hint plate-error">
               </div>
-              <p id="plate-hint" class="auth-field-hint">Linked to your driver account and shown on the live map. You can change it later while travel is off.</p>
+              <p id="plate-hint" class="auth-field-hint">Shown on the live map. You can change it later while travel is off.</p>
               <p id="plate-error" class="auth-field-error" role="alert" hidden></p>
             </div>
             <p class="auth-driver-note">
               <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
-              <span>After signing up, use the <strong>ON TRAVEL / OFF TRAVEL</strong> switch in your driver dashboard to control what passengers see.</span>
+              <span>After sign up, use the <strong>ON TRAVEL</strong> switch in your driver dashboard to go live.</span>
             </p>
           </div>
 
