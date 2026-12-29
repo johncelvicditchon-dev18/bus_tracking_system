@@ -3795,7 +3795,6 @@
     locating: false,
     locateToken: 0,
     locateAuto: false,
-    locateFocus: true,
     pendingLocateManual: false,
     followSuspendedUntil: 0,
     zoomDistanceText: '',
@@ -5076,7 +5075,7 @@
       // getCurrentPosition is slow to answer. Claim the request so its pending
       // callback is ignored, and run the normal success/center flow once.
       state.locateToken += 1;
-      handleLocationSuccess(position, { auto: state.locateAuto, focus: state.locateFocus });
+      handleLocationSuccess(position, { auto: state.locateAuto });
       return;
     }
     // Stabilize first: the pin stays frozen while the device is stationary and
@@ -5136,7 +5135,6 @@
 
   function locateUser(options) {
     const auto = Boolean(options && options.auto === true);
-    const focus = !(options && options.focus === false);
     if (state.locating) {
       if (!auto) state.pendingLocateManual = true;
       return;
@@ -5156,14 +5154,13 @@
 
     state.locateToken += 1;
     state.locateAuto = auto;
-    state.locateFocus = focus;
     const token = state.locateToken;
     setLocatingUI(true);
     try {
       navigator.geolocation.getCurrentPosition(
         (position) => {
           if (token !== state.locateToken) return;
-          handleLocationSuccess(position, { auto, focus });
+          handleLocationSuccess(position, { auto });
         },
         (error) => {
           if (token !== state.locateToken) return;
@@ -5239,14 +5236,8 @@
 
   function autoLocateUser(options) {
     const force = Boolean(options && options.force === true);
-    const focus = !(options && options.focus === false);
-    // A request is already in flight; its success handler will place the
-    // marker. A focus request made while it runs (for example, the user opens
-    // the account panel manually) is honored when that fix arrives.
-    if (state.locating) {
-      if (focus) state.pendingLocateManual = true;
-      return;
-    }
+    // A request is already in flight; its success handler will center the map.
+    if (state.locating) return;
     const now = Date.now();
     const recent = !force && Boolean(
       state.userLatLng &&
@@ -5254,7 +5245,6 @@
       now - state.lastLocationAt < 1500
     );
     if (recent) {
-      if (!focus) return;
       // The panel may have just opened (or finished sliding in): bring the
       // fresh position into the visible map area without a redundant GPS call.
       state.followUserLocation = !isDriverSession();
@@ -5263,7 +5253,7 @@
     }
     // Always request a fresh real-time fix (including after login and whenever
     // the account panel is opened), never just re-use a cached position.
-    locateUser({ auto: true, focus });
+    locateUser({ auto: true });
   }
 
   function notifyUserLocation(latlng, accuracy, options) {
@@ -5332,12 +5322,11 @@
       startUserLocationWatch();
     }
 
-    // Boot / deep-link auto-location only places the marker and feeds distance
-    // listeners; it must not steal the Philippines overview. An explicit locate
-    // click (including one queued while an auto request was in flight) focuses.
-    const shouldFocus = pendingManual || !(options && options.focus === false);
-    state.followUserLocation = !isDriverSession() && shouldFocus;
-    if (shouldFocus) focusUserLocation(latlng, true);
+    // Auto-location after sign-in/deep-link and explicit locate clicks both
+    // center on the user's fresh fix. focusUserLocation ends the initial
+    // overview lock; the camera is still constrained to Philippine bounds.
+    state.followUserLocation = !isDriverSession();
+    focusUserLocation(latlng, true);
     notifyUserLocation(latlng, accuracy, { heading, speed });
 
     if (Number.isFinite(accuracy) && accuracy > 200) {
