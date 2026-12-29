@@ -19,20 +19,19 @@
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png">
   <link rel="preload" as="image" href="assets/icons/passenger-location.png">
-  <link rel="preload" as="image" href="assets/images/landing_page_bg.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="assets/vendor/maplibre/maplibre-gl.css">
-  <link rel="stylesheet" href="assets/css/styles.css?v=28">
+  <link rel="stylesheet" href="assets/css/styles.css?v=29">
   <script src="assets/vendor/leaflet/leaflet.js" defer></script>
   <script src="assets/vendor/maplibre/maplibre-gl.js" defer></script>
   <script src="assets/vendor/maplibre/leaflet-maplibre-gl.js" defer></script>
   <script src="assets/js/firebase-config.js" defer></script>
   <script src="assets/js/backend.js" defer></script>
-  <script src="assets/js/app.js?v=28" defer></script>
-  <script src="assets/js/tracking.js?v=28" defer></script>
+  <script src="assets/js/app.js?v=29" defer></script>
+  <script src="assets/js/tracking.js?v=29" defer></script>
   <script src="assets/js/pwa.js" defer></script>
 </head>
 <body data-role="guest">
@@ -240,8 +239,14 @@
       <span>Loading map…</span>
     </div>
 
-    <!-- Guest landing -->
-    <section id="landing" class="landing" aria-labelledby="landing-title">
+    <!-- Guest landing
+         To change the landing background, replace the image path in the style attribute below. -->
+    <section
+      id="landing"
+      class="landing"
+      aria-labelledby="landing-title"
+      style="background-image: url('assets/images/landing_page_bg.png')"
+    >
       <header class="landing-topbar">
         <div class="landing-brand" aria-label="Waypoint Maps">
           <img class="landing-brand-mark" src="assets/icons/icon.svg" alt="" width="44" height="44">
