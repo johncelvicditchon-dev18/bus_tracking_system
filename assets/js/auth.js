@@ -15,8 +15,8 @@
 
   const EMAIL_RE = /^[A-Za-z0-9._%+-]+@gmail\.com$/;
   const PASSWORD_RE = /^.{7}$/;
-  // Plate number: 4-15 characters, any mix of letters (uppercase/lowercase), numbers, spaces, hyphens.
-  // No regex restriction — any input is accepted as long as it meets the length check on the server.
+  // Bus drivers add their Bus Plate Number later in the driver dashboard;
+  // sign-up only creates the driver account and role.
 
   const els = {
     submit: document.getElementById('auth-submit'),
@@ -39,7 +39,7 @@
   };
 
   const fields = {};
-  ['name', 'email', 'password', 'plate'].forEach((name) => {
+  ['name', 'email', 'password'].forEach((name) => {
     const input = document.getElementById(name);
     if (!input) return;
     fields[name] = {
@@ -52,7 +52,6 @@
   const roleInputs = Array.from(form.querySelectorAll('input[name="role"]'));
   let busy = false;
   let googleBusy = false;
-  let initialising = true;
 
   /* ------------------------------------------------------------------------
      Small helpers
@@ -60,10 +59,6 @@
 
   function normalizeEmail(value) {
     return String(value || '').trim().toLowerCase();
-  }
-
-  function normalizePlate(value) {
-    return String(value || '').trim().toUpperCase().replace(/\s+/g, ' ');
   }
 
   function normalizeName(value) {
@@ -153,12 +148,9 @@
     return Backend.getMode() === 'firebase';
   }
 
-  function googlePlateValue() {
-    return fields.plate ? normalizePlate(fields.plate.input.value) : '';
-  }
-
   // On sign-up, Google is available for both roles but only after the person
-  // picks Passenger or Bus driver (and enters a Bus Plate Number for drivers).
+  // picks Passenger or Bus driver. Bus drivers add their Bus Plate Number
+  // later in the driver dashboard.
   function updateGoogleUi() {
     if (!els.googleWrap) return;
     const available = googleBlockAllowed();
@@ -168,9 +160,7 @@
     const role = page === 'signup' ? selectedRole() : 'passenger';
     const waitingForRole = page === 'signup' && !role;
     const isDriver = page === 'signup' && role === 'driver';
-    const plate = isDriver ? googlePlateValue() : '';
-    const waitingForPlate = isDriver && !plate;
-    const blocked = waitingForRole || waitingForPlate;
+    const blocked = waitingForRole;
 
     els.googleWrap.dataset.role = role || 'unselected';
 
@@ -187,10 +177,8 @@
     if (page === 'signup' && els.googleHint) {
       if (waitingForRole) {
         els.googleHint.textContent = 'Choose Passenger or Bus driver above to continue with Google.';
-      } else if (waitingForPlate) {
-        els.googleHint.textContent = 'Enter your Bus Plate Number above, then continue with Google to create your Bus driver account.';
       } else if (isDriver) {
-        els.googleHint.textContent = `Google will create a Bus driver account and link Bus Plate Number ${plate}.`;
+        els.googleHint.textContent = 'Google will create a Bus driver account. Add your Bus Plate Number in the driver dashboard before switching ON TRAVEL.';
       } else {
         els.googleHint.textContent = 'Google will create a Passenger account using your Google name and Gmail address.';
       }
@@ -229,7 +217,6 @@
       if (name === 'name') forceUppercaseInput(fields.name.input);
       clearFieldError(name);
       hideFormError();
-      if (name === 'plate') updateGoogleUi();
     });
   });
 
@@ -238,18 +225,9 @@
       setRoleError('');
       hideFormError();
       const isDriver = selectedRole() === 'driver';
-      if (els.driverFields) {
-        const wasHidden = els.driverFields.hidden;
-        els.driverFields.hidden = !isDriver;
-        if (isDriver) {
-          fields.plate.input.required = true;
-          if (wasHidden && !initialising) fields.plate.input.focus({ preventScroll: true });
-        } else {
-          fields.plate.input.required = false;
-          clearFieldError('plate');
-        }
-      }
-      // Google sign-up follows the chosen role (and driver plate number).
+      if (els.driverFields) els.driverFields.hidden = !isDriver;
+      // Google sign-up follows the chosen role; drivers set their plate later
+      // in the driver dashboard.
       updateGoogleUi();
     });
   });
@@ -298,13 +276,6 @@
       firstInvalid = firstInvalid || 'role';
     }
 
-    if (values.role === 'driver') {
-      if (!values.plate) fail('plate', 'Enter your Bus Plate ID Number.');
-      else if (values.plate.length < 4 || values.plate.length > 15) {
-        fail('plate', 'Bus Plate ID Number must be 4–15 characters.');
-      }
-    }
-
     if (firstInvalid === 'role') {
       const firstRole = roleInputs[0];
       if (firstRole) firstRole.focus({ preventScroll: true });
@@ -321,7 +292,6 @@
       role: selectedRole()
     };
     if (fields.name) values.name = normalizeName(fields.name.input.value);
-    if (fields.plate) values.plate = normalizePlate(fields.plate.input.value);
     return values;
   }
 
@@ -341,15 +311,6 @@
     if (code === 'INVALID_EMAIL') {
       setFieldError('email', message);
       fields.email.input.focus({ preventScroll: true });
-      return;
-    }
-    if (code === 'INVALID_PLATE' || code === 'PLATE_TAKEN') {
-      if (fields.plate) {
-        setFieldError('plate', message);
-        fields.plate.input.focus({ preventScroll: true });
-      } else {
-        showFormError(message);
-      }
       return;
     }
     if (code === 'INVALID_NAME' && fields.name) {
@@ -398,29 +359,12 @@
       if (page === 'login') {
         await Backend.login({ email: values.email, password: values.password });
       } else {
-        const created = await Backend.signup({
+        await Backend.signup({
           name: values.name,
           email: values.email,
           password: values.password,
-          role: values.role,
-          plate: values.role === 'driver' ? values.plate : undefined
+          role: values.role
         });
-        // Firebase links the Bus Plate ID during signup; the other backends
-        // save it in a second step right after the account is created.
-        if (values.role === 'driver' && (!created || created.busPlateNumber !== values.plate)) {
-          try {
-            await Backend.setBusPlate(values.plate);
-          } catch (plateError) {
-            try {
-              window.sessionStorage.setItem(
-                'waypoint.flash',
-                `Your account was created, but the Bus Plate ID Number was not saved: ${plateError.message} Set it in your driver dashboard.`
-              );
-            } catch (storageError) {
-              // Ignore storage restrictions; the driver can still set the plate on the map.
-            }
-          }
-        }
       }
       redirectToMap();
     } catch (error) {
@@ -441,14 +385,6 @@
     if (roleInputs[0]) roleInputs[0].focus({ preventScroll: true });
   }
 
-  function focusPlateField() {
-    if (!fields.plate) return;
-    fields.plate.input.focus({ preventScroll: true });
-    if (fields.plate.wrap && typeof fields.plate.wrap.scrollIntoView === 'function') {
-      fields.plate.wrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  }
-
   if (els.googleBtn) {
     els.googleBtn.addEventListener('click', async () => {
       if (busy) return;
@@ -467,22 +403,7 @@
           focusRoleSelection();
           return;
         }
-        if (role === 'driver') {
-          const plate = googlePlateValue();
-          if (!plate) {
-            setFieldError('plate', 'Enter your Bus Plate Number to create a driver account with Google.');
-            focusPlateField();
-            return;
-          }
-          if (!plate || plate.length < 4 || plate.length > 15) {
-            setFieldError('plate', 'Bus Plate ID Number must be 4–15 characters.');
-            focusPlateField();
-            return;
-          }
-          googlePayload = { role, plate };
-        } else {
-          googlePayload = { role };
-        }
+        googlePayload = { role };
       }
 
       hideFormError();
@@ -562,7 +483,6 @@
     if (Backend.getMode() === 'local' && els.modeNote) els.modeNote.hidden = false;
     updateGoogleUi();
     await refreshSessionBanner();
-    initialising = false;
   }
 
   boot();

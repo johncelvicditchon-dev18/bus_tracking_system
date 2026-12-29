@@ -505,12 +505,6 @@ body.auth-page {
   font-weight: 500;
 }
 
-.auth-input-shell--plate input {
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-weight: 700;
-}
-
 .auth-input-shell--name input {
   letter-spacing: 0.02em;
 }
@@ -771,10 +765,6 @@ body.auth-page {
 .auth-driver-box-icon .icon {
   width: 14px;
   height: 14px;
-}
-
-.auth-driver-box .auth-input-shell {
-  background: #ffffff;
 }
 
 .auth-driver-note {

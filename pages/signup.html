@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Waypoint">
-  <meta name="description" content="Create a Waypoint Maps account with Gmail. Sign up as a passenger to track live buses, or as a bus driver to share your bus plate number and live location.">
+  <meta name="description" content="Create a Waypoint Maps account with Gmail. Sign up as a passenger to track live buses, or as a bus driver to share your live location.">
   <title>Create account — Waypoint Maps</title>
   <link rel="manifest" href="../manifest.webmanifest">
   <link rel="icon" href="../favicon.ico" sizes="any">
@@ -163,23 +163,11 @@
           <div id="driver-fields" class="auth-driver-box" hidden>
             <p class="auth-driver-box-title">
               <span class="auth-driver-box-icon" aria-hidden="true"><svg class="icon"><use href="#i-bus"></use></svg></span>
-              Driver details
+              Driver dashboard setup
             </p>
-            <div class="auth-field" data-field="plate">
-              <div class="auth-field-label-row">
-                <label for="plate">Bus Plate Number</label>
-                <span>Driver only</span>
-              </div>
-              <div class="auth-input-shell auth-input-shell--plate">
-                <svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg>
-                <input id="plate" name="plate" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="723613" maxlength="15" aria-describedby="plate-hint plate-error">
-              </div>
-              <p id="plate-hint" class="auth-field-hint">Shown on the live map. You can change it later while travel is off.</p>
-              <p id="plate-error" class="auth-field-error" role="alert" hidden></p>
-            </div>
             <p class="auth-driver-note">
               <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
-              <span>After sign up, use the <strong>ON TRAVEL</strong> switch in your driver dashboard to go live.</span>
+              <span>Add your <strong>Bus Plate Number</strong> in the driver dashboard after signing up. You can only switch <strong>ON TRAVEL</strong> once your plate number is saved there.</span>
             </p>
           </div>
 

@@ -568,9 +568,8 @@
       const password = validatePassword(payload && payload.password, { strict: true });
       const role = validateRole(payload && payload.role);
       const isDriver = role === 'driver';
-      // Drivers must register together with their Bus Plate ID Number so the
-      // account and its plate are created (or rejected) as one step.
-      const plate = isDriver ? validatePlateNumber(payload && payload.plate) : null;
+      // Drivers add their Bus Plate Number later in the driver dashboard, so
+      // a new driver account always starts without a plate.
 
       let credential;
       try {
@@ -581,26 +580,12 @@
       const user = credential.user;
       const now = fbNow();
 
-      if (isDriver) {
-        let reserved = false;
-        try {
-          reserved = await reserveFirebasePlate(instance, plate, user.uid);
-        } catch (error) {
-          await cleanupAuthUser(instance, user);
-          throw firebaseError(error);
-        }
-        if (!reserved) {
-          await cleanupAuthUser(instance, user);
-          throw makeError('That bus plate number is already registered to another driver.', 409, 'PLATE_TAKEN');
-        }
-      }
-
       const profileRecord = {
         uid: user.uid,
         name,
         email,
         role,
-        busPlateNumber: plate || null,
+        busPlateNumber: null,
         travelActive: false,
         provider: 'password',
         createdAt: now,
@@ -615,11 +600,11 @@
         await instance.fsMod.setDoc(firestoreDoc(instance, 'users', user.uid), profileRecord);
         if (isDriver) {
           // The public Firestore driver document lets passengers see the
-          // driver and their OFF TRAVEL / ON TRAVEL status immediately.
+          // driver and their OFF TRAVEL / ON TRAVEL status once a plate is set.
           await instance.fsMod.setDoc(firestoreDoc(instance, 'drivers', user.uid), {
             id: user.uid,
             driverName: name,
-            plateNumber: plate,
+            plateNumber: null,
             travelActive: false,
             createdAt: now,
             updatedAt: now
@@ -628,7 +613,6 @@
       } catch (error) {
         // Never leave a half-created account behind if the profile failed.
         if (isDriver) {
-          await releaseFirebasePlate(instance, plate, user.uid);
           try {
             await instance.fsMod.deleteDoc(firestoreDoc(instance, 'drivers', user.uid));
           } catch (cleanupError) {
@@ -651,7 +635,6 @@
       const requested = options && typeof options === 'object' ? options : {};
       const hasRole = requested.role !== undefined && requested.role !== null && requested.role !== '';
       const role = hasRole ? validateRole(requested.role) : null;
-      const plate = role === 'driver' ? validatePlateNumber(requested.plate) : null;
       const instance = await loadFirebase();
       const provider = new instance.authMod.GoogleAuthProvider();
       // Always let the person pick which Google account to use.
@@ -713,22 +696,9 @@
         throw makeError('No account exists for this Google account yet. Create an account to choose Passenger or Bus driver.', 404, 'ROLE_REQUIRED');
       }
 
-      // New Google accounts take the role chosen on signup.html. Drivers also
-      // reserve their Bus Plate Number and join the public driver directory.
-      if (role === 'driver') {
-        let reserved = false;
-        try {
-          reserved = await reserveFirebasePlate(instance, plate, user.uid);
-        } catch (error) {
-          await abandon();
-          throw firebaseError(error, null, 'google');
-        }
-        if (!reserved) {
-          await abandon();
-          throw makeError('That bus plate number is already registered to another driver.', 409, 'PLATE_TAKEN');
-        }
-      }
-
+      // New Google accounts take the role chosen on signup.html. Drivers join
+      // the public driver directory without a plate and add their Bus Plate
+      // Number later in the driver dashboard.
       const rawName = (String(user.displayName || email.split('@')[0]) || '').trim().replace(/\s+/g, ' ').toUpperCase();
       const name = rawName.length >= 2 ? rawName.slice(0, 60) : (role === 'driver' ? 'Bus Driver' : 'Passenger');
       const now = fbNow();
@@ -737,7 +707,7 @@
         name,
         email,
         role,
-        busPlateNumber: plate || null,
+        busPlateNumber: null,
         travelActive: false,
         provider: 'google.com',
         createdAt: now,
@@ -749,7 +719,7 @@
           await instance.fsMod.setDoc(firestoreDoc(instance, 'drivers', user.uid), {
             id: user.uid,
             driverName: name,
-            plateNumber: plate,
+            plateNumber: null,
             travelActive: false,
             createdAt: now,
             updatedAt: now
@@ -762,7 +732,6 @@
             ? instance.fsMod.deleteDoc(firestoreDoc(instance, 'drivers', user.uid))
             : Promise.resolve()
         ]);
-        if (role === 'driver') await releaseFirebasePlate(instance, plate, user.uid);
         await abandon();
         throw firebaseError(error, null, 'google');
       }
