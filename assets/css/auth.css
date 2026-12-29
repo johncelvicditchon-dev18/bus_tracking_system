@@ -655,7 +655,7 @@ body.auth-page {
 
 .role-option {
   position: relative;
-  display: block;
+  display: flex;
   min-width: 0;
   cursor: pointer;
 }
@@ -672,9 +672,11 @@ body.auth-page {
 .role-option-body {
   position: relative;
   display: grid;
+  flex: 1;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-rows: auto auto;
   align-items: center;
+  align-content: center;
   column-gap: 10px;
   row-gap: 2px;
   min-height: 64px;
