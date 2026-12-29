@@ -25,7 +25,8 @@ const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const BUS_STALE_MS = 120000;
 const MAX_BODY_BYTES = 32768;
 const GMAIL_RE = /^[a-z0-9._%+-]+@gmail\.com$/i;
-const PASSWORD_RE = /^(?=.*[A-Za-z])(?=.*\d).{8,128}$/;
+const PASSWORD_RE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9\s]).{8,128}$/;
+const PASSWORD_MESSAGE = 'Password must contain at least 8 characters, including uppercase, lowercase, a number, and a special character.';
 const SSE_CLIENTS = new Set();
 
 const MIME_TYPES = {
@@ -123,7 +124,7 @@ function validateEmail(value) {
 function validatePassword(value) {
   const password = String(value || '');
   if (!PASSWORD_RE.test(password)) {
-    throw new HttpError(400, 'Password must be at least 8 characters and include a letter and a number.', 'INVALID_PASSWORD');
+    throw new HttpError(400, PASSWORD_MESSAGE, 'INVALID_PASSWORD');
   }
   return password;
 }

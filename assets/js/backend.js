@@ -20,7 +20,8 @@
   const CHANNEL_NAME = 'waypoint-buses';
   const BUS_STALE_MS = 120000; // same threshold as server.js
   const EMAIL_RE = /^[a-z0-9._%+-]+@gmail\.com$/i;
-  const PASSWORD_RE = /^(?=.*[A-Za-z])(?=.*\d).{8,128}$/;
+  const PASSWORD_RE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9\s]).{8,128}$/;
+  const PASSWORD_MESSAGE = 'Password must contain at least 8 characters, including uppercase, lowercase, a number, and a special character.';
 
   let mode = null;
   let initPromise = null;
@@ -62,7 +63,7 @@
   function validatePassword(value, { strict = true } = {}) {
     const password = String(value || '');
     if (!password) throw makeError('Enter your password.', 400, 'INVALID_PASSWORD');
-    if (!/^.{7}$/.test(password)) throw makeError('Password must be exactly 7 characters.', 400, 'INVALID_PASSWORD');
+    if (!PASSWORD_RE.test(password)) throw makeError(PASSWORD_MESSAGE, 400, 'INVALID_PASSWORD');
     return password;
   }
 
@@ -173,7 +174,8 @@
       'email-already-in-use': [409, 'EMAIL_TAKEN', 'An account with this Gmail address already exists. Try signing in instead.'],
       'invalid-email': [400, 'INVALID_EMAIL', 'Enter a valid Gmail address ending in @gmail.com.'],
       'missing-email': [400, 'INVALID_EMAIL', 'Enter a valid Gmail address ending in @gmail.com.'],
-      'weak-password': [400, 'INVALID_PASSWORD', 'Password must be at least 8 characters and include a letter and a number.'],
+      'weak-password': [400, 'INVALID_PASSWORD', PASSWORD_MESSAGE],
+      'password-does-not-meet-requirements': [400, 'INVALID_PASSWORD', PASSWORD_MESSAGE],
       'invalid-credential': [401, 'INVALID_CREDENTIALS', 'Incorrect Gmail address or password.'],
       'invalid-login-credentials': [401, 'INVALID_CREDENTIALS', 'Incorrect Gmail address or password.'],
       'wrong-password': [401, 'INVALID_CREDENTIALS', 'Incorrect Gmail address or password.'],

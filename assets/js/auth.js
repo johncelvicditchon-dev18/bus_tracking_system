@@ -14,7 +14,8 @@
   if (!form) return;
 
   const EMAIL_RE = /^[A-Za-z0-9._%+-]+@gmail\.com$/;
-  const PASSWORD_RE = /^.{7}$/;
+  const PASSWORD_RE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9\s]).{8,128}$/;
+  const PASSWORD_MESSAGE = 'Password must contain at least 8 characters, including uppercase, lowercase, a number, and a special character.';
   // Bus drivers add their Bus Plate Number later in the driver dashboard;
   // sign-up only creates the driver account and role.
 
@@ -268,7 +269,7 @@
 
     if (!values.password) fail('password', 'Create a password.');
     else if (!PASSWORD_RE.test(values.password)) {
-      fail('password', 'Password must be at least 8 characters and include a letter and a number.');
+      fail('password', PASSWORD_MESSAGE);
     }
 
     if (!values.role) {
