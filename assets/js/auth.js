@@ -51,6 +51,21 @@
   });
 
   const roleInputs = Array.from(form.querySelectorAll('input[name="role"]'));
+  const passwordRequirements = page === 'signup' && fields.password
+    ? {
+        input: fields.password.input,
+        items: Array.from(document.querySelectorAll('#password-requirements [data-password-requirement]')),
+        status: document.getElementById('password-requirements-status'),
+        lastAnnouncement: ''
+      }
+    : null;
+  const PASSWORD_CHECKS = {
+    length: (value) => value.length >= 8 && value.length <= 128,
+    uppercase: (value) => /[A-Z]/.test(value),
+    lowercase: (value) => /[a-z]/.test(value),
+    number: (value) => /\d/.test(value),
+    special: (value) => /[^A-Za-z0-9\s]/.test(value)
+  };
   let busy = false;
   let googleBusy = false;
 
@@ -190,6 +205,32 @@
     window.location.href = '../index.html?welcome=1';
   }
 
+  function updatePasswordRequirements({ announce = false } = {}) {
+    if (!passwordRequirements || !passwordRequirements.items.length) return;
+    const value = passwordRequirements.input.value;
+    let metCount = 0;
+
+    passwordRequirements.items.forEach((item) => {
+      const key = item.getAttribute('data-password-requirement');
+      const check = PASSWORD_CHECKS[key];
+      const met = Boolean(check && check(value));
+      if (met) metCount += 1;
+      item.classList.toggle('is-met', met);
+      const status = item.querySelector('[data-requirement-status]');
+      if (status) status.textContent = met ? 'Met' : 'Not met';
+    });
+
+    if (!announce || !passwordRequirements.status) return;
+    const total = passwordRequirements.items.length;
+    const message = metCount === total
+      ? 'All password requirements met.'
+      : `${metCount} of ${total} password requirements met.`;
+    if (message !== passwordRequirements.lastAnnouncement) {
+      passwordRequirements.lastAnnouncement = message;
+      passwordRequirements.status.textContent = message;
+    }
+  }
+
   /* ------------------------------------------------------------------------
      Password visibility + live error clearing
      ------------------------------------------------------------------------ */
@@ -220,6 +261,13 @@
       hideFormError();
     });
   });
+
+  if (passwordRequirements) {
+    const syncPasswordRequirements = () => updatePasswordRequirements({ announce: true });
+    passwordRequirements.input.addEventListener('input', syncPasswordRequirements);
+    passwordRequirements.input.addEventListener('change', syncPasswordRequirements);
+    updatePasswordRequirements();
+  }
 
   roleInputs.forEach((input) => {
     input.addEventListener('change', () => {
@@ -255,6 +303,7 @@
   }
 
   function validateSignup(values) {
+    updatePasswordRequirements();
     let firstInvalid = null;
     const fail = (name, message) => {
       setFieldError(name, message);
