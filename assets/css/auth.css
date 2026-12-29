@@ -1091,11 +1091,6 @@ body.auth-page {
   text-decoration: underline;
 }
 
-.auth-install {
-  margin-top: 14px;
-  min-height: 44px;
-}
-
 .auth-mode-note {
   display: flex;
   align-items: flex-start;

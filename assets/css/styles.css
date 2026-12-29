@@ -606,12 +606,6 @@ body[data-role="guest"] .leaflet-control-container {
   outline-offset: 3px;
 }
 
-.auth-install {
-  display: flex;
-  width: 100%;
-  margin-top: 12px;
-}
-
 .pwa-install.landing-install {
   margin-top: 0;
   min-height: 50px;
