@@ -11,6 +11,8 @@
   const CONFIG = Object.freeze({
     defaultCenter: [13.58, 121.8], // Philippines overview fallback only — the exact initial framing is fitted on load
     defaultZoom: 5, // Philippines-wide fallback zoom; the initial view is fitted to the viewport
+    landingCenter: [8.0611, 123.7517], // Tangub City backdrop shown blurred behind the guest landing card
+    landingZoom: 15.75, // Leaflet zoom of the old city-scale landing backdrop (smaller screens start 0.5 wider)
     userLocationZoom: 18, // Leaflet zoom 18 = map zoom 17 — used by the explicit Center on Me action
     defaultBasemap: 'satellite', // 'satellite' = Esri imagery + OpenStreetMap overlay, 'map' = OpenFreeMap streets
     vectorStyleUrl: 'https://tiles.openfreemap.org/styles/liberty',
@@ -108,7 +110,7 @@
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const ZOOM_DISTANCE_WIDTH = 110; // px span used to measure the current ground distance
   const viewState = {
-    initialOverview: true, // refit the Philippines on role/layout changes until the user moves the map
+    initialOverview: true, // keep the guest backdrop / refit the Philippines on role/layout changes until the user moves the map
     applyingInitial: false,
     resizeRaf: 0
   };
@@ -283,9 +285,22 @@
     return { center, zoom };
   }
 
-  function applyInitialPhilippinesView() {
-    if (!viewState.initialOverview) return;
-    const view = computePhilippinesInitialView();
+  function landingBackdropZoom() {
+    return window.innerWidth < 1000
+      ? Math.max(13, CONFIG.landingZoom - 0.5)
+      : CONFIG.landingZoom;
+  }
+
+  // The guest landing keeps the original blurred city-scale map backdrop
+  // (Tangub City, Misamis Occidental) behind its card. It is still inside the
+  // Philippine pan limits, so the same camera clamp applies.
+  function computeLandingBackdropView() {
+    const zoom = clampZoom(landingBackdropZoom());
+    const center = clampCenterToPhilippines(L.latLng(CONFIG.landingCenter), zoom, map.getSize());
+    return { center, zoom };
+  }
+
+  function applyCameraView(view) {
     viewState.applyingInitial = true;
     try {
       setLeafletView(view.center, view.zoom);
@@ -302,6 +317,21 @@
     } finally {
       viewState.applyingInitial = false;
     }
+  }
+
+  function applyLandingBackdropView() {
+    applyCameraView(computeLandingBackdropView());
+  }
+
+  // Keeps the landing backdrop in place until sign-in; once the role is
+  // passenger/driver the initial camera is the fitted Philippines overview.
+  function applyInitialView() {
+    if (!viewState.initialOverview) return;
+    if (document.body.dataset.role === 'guest') {
+      applyLandingBackdropView();
+      return;
+    }
+    applyCameraView(computePhilippinesInitialView());
   }
 
   // Leaflet's stock bounds code only understands a single box and centres the
@@ -397,7 +427,7 @@
     viewState.resizeRaf = requestAnimationFrame(() => {
       viewState.resizeRaf = 0;
       map.invalidateSize({ pan: false });
-      if (viewState.initialOverview) applyInitialPhilippinesView();
+      if (viewState.initialOverview) applyInitialView();
       else enforcePhilippinesViewport();
     });
   }
@@ -3748,7 +3778,7 @@
   }
 
   setupPhilippinesPanLimits();
-  applyInitialPhilippinesView();
+  applyInitialView();
   // Defer one microtask so the module's `state` declaration below is
   // initialised before the basemap fallback can synchronously touch the UI.
   queueMicrotask(startBaseMap);
@@ -5191,12 +5221,19 @@
     updateZoomDistanceLabel();
   }
 
-  // Role changes (guest landing -> signed-in passenger/driver) must not reset
-  // the Philippines overview or jump to a default city view. While the user has
-  // not moved the map yet, re-fit the country for the updated layout (for
-  // example, once the signed-in top dock becomes visible).
+  // Role changes swap between the old blurred Tangub City backdrop on the guest
+  // landing and the fitted Philippines overview for signed-in passengers and
+  // drivers. A signed-in user who has already moved the map keeps their view.
   function syncRoleView(role) {
-    if (viewState.initialOverview) applyInitialPhilippinesView();
+    const nextRole = role || document.body.dataset.role || 'guest';
+    if (nextRole === 'guest') {
+      if (cameraAvailable() && camera.active) resetMapCameraHard();
+      viewState.initialOverview = true;
+      applyLandingBackdropView();
+      updateZoomDistanceLabel();
+      return;
+    }
+    if (viewState.initialOverview) applyInitialView();
     updateZoomDistanceLabel();
   }
 
@@ -6500,7 +6537,7 @@
     updateZoomDistanceLabel();
     window.requestAnimationFrame(() => {
       map.invalidateSize({ pan: false });
-      if (viewState.initialOverview) applyInitialPhilippinesView();
+      if (viewState.initialOverview) applyInitialView();
       else enforcePhilippinesViewport();
     });
   }
