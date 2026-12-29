@@ -13,7 +13,7 @@
     defaultZoom: 5, // Philippines-wide fallback zoom; the initial view is fitted to the viewport
     landingCenter: [8.0611, 123.7517], // Tangub City backdrop shown blurred behind the guest landing card
     landingZoom: 15.75, // Leaflet zoom of the old city-scale landing backdrop (smaller screens start 0.5 wider)
-    userLocationZoom: 18, // Leaflet zoom 18 = map zoom 17 — used by the explicit Center on Me action
+    userLocationZoom: 17, // Leaflet zoom 17 = map zoom 16 — ~100 m scale view used when centering on the user
     defaultBasemap: 'satellite', // 'satellite' = Esri imagery + OpenStreetMap overlay, 'map' = OpenFreeMap streets
     vectorStyleUrl: 'https://tiles.openfreemap.org/styles/liberty',
     vectorAttribution:

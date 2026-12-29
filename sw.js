@@ -7,7 +7,7 @@
 'use strict';
 
 const CACHE_PREFIX = 'waypoint-pwa-';
-const CACHE_VERSION = 'v27';
+const CACHE_VERSION = 'v28';
 const STATIC_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}-static`;
 const PAGE_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}-pages`;
 const OFFLINE_URL = new URL('./pages/offline.html', self.registration.scope).href;
@@ -19,14 +19,14 @@ const PRECACHE_URLS = [
   './pages/signup.html',
   './pages/offline.html',
   './manifest.webmanifest',
-  './assets/css/styles.css?v=27',
+  './assets/css/styles.css?v=28',
   './assets/css/auth.css',
   './assets/images/landing_page_bg.png',
   './assets/js/firebase-config.js',
   './assets/js/backend.js',
   './assets/js/auth.js',
-  './assets/js/app.js?v=27',
-  './assets/js/tracking.js?v=27',
+  './assets/js/app.js?v=28',
+  './assets/js/tracking.js?v=28',
   './assets/js/pwa.js',
   './assets/vendor/leaflet/leaflet.css',
   './assets/vendor/leaflet/leaflet.js',
