@@ -9,9 +9,9 @@
   'use strict';
 
   const CONFIG = Object.freeze({
-    defaultCenter: [8.0611, 123.7517], // Tangub City, Misamis Occidental — default camera only, never presented as user location
-    defaultZoom: 18, // Leaflet zoom 18 = map zoom 17 — 50 m ground-level scale on the zoom-distance readout
-    landingZoom: 15.75, // Old city-scale satellite backdrop behind the guest landing card
+    defaultCenter: [13.58, 121.8], // Philippines overview fallback only — the exact initial framing is fitted on load
+    defaultZoom: 5, // Philippines-wide fallback zoom; the initial view is fitted to the viewport
+    userLocationZoom: 18, // Leaflet zoom 18 = map zoom 17 — used by the explicit Center on Me action
     defaultBasemap: 'satellite', // 'satellite' = Esri imagery + OpenStreetMap overlay, 'map' = OpenFreeMap streets
     vectorStyleUrl: 'https://tiles.openfreemap.org/styles/liberty',
     vectorAttribution:
@@ -34,6 +34,21 @@
     nominatimUrl: 'https://nominatim.openstreetmap.org/search',
     osrmUrl: 'https://router.project-osrm.org/route/v1/driving',
     geocodeMinIntervalMs: 1100
+  });
+
+  // The whole map experience is scoped to the Philippines. The land box is
+  // fitted on load; the larger pan box provides a small amount of surrounding
+  // sea/neighbour buffer at closer zooms. At country-wide zoom levels the
+  // viewport is wider than the pan box, so the center is clamped to a compact
+  // range around the archipelago instead of being locked to a single point.
+  const PH_VIEW = Object.freeze({
+    land: Object.freeze({ south: 4.2, west: 116.6, north: 21.4, east: 127.0 }),
+    pan: Object.freeze({ south: 1.8, west: 113.8, north: 24.8, east: 130.2 }),
+    slackLat: 3.5,
+    slackLng: 3.0,
+    softBandLat: 2.4,
+    softBandLng: 2.0,
+    initialGap: Object.freeze({ top: 14, bottom: 22, side: 16, mobileBottom: 18, mobileSide: 12 })
   });
 
   const COLORS = Object.freeze({
@@ -91,11 +106,12 @@
   }
 
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const landingZoom =
-    window.innerWidth < 1000 ? Math.max(13, CONFIG.landingZoom - 0.5) : CONFIG.landingZoom;
-  const initialZoom =
-    document.body.dataset.role === 'guest' ? landingZoom : CONFIG.defaultZoom;
   const ZOOM_DISTANCE_WIDTH = 110; // px span used to measure the current ground distance
+  const viewState = {
+    initialOverview: true, // refit the Philippines on role/layout changes until the user moves the map
+    applyingInitial: false,
+    resizeRaf: 0
+  };
 
   /* ------------------------------------------------------------------------
      Map + basemap layers
@@ -103,19 +119,288 @@
 
   const map = L.map(els.map, {
     center: CONFIG.defaultCenter,
-    zoom: initialZoom,
+    zoom: CONFIG.defaultZoom,
     zoomSnap: 0.25,
     zoomDelta: 0.5,
     minZoom: 3,
     maxZoom: 19,
     zoomControl: false,
     attributionControl: false,
-    maxBounds: [[-85, -180], [85, 180]],
+    // Kept so Leaflet's keyboard/inertia paths still run through our
+    // Philippines clamp; _limitCenter/_limitOffset below replace its default
+    // world-bounds behaviour.
+    maxBounds: [
+      [PH_VIEW.pan.south, PH_VIEW.pan.west],
+      [PH_VIEW.pan.north, PH_VIEW.pan.east]
+    ],
     maxBoundsViscosity: 0.9,
     zoomAnimation: !prefersReducedMotion,
     fadeAnimation: !prefersReducedMotion,
     markerZoomAnimation: !prefersReducedMotion
   });
+
+  // Geo helpers -----------------------------------------------------------
+
+  // Allowed map-center interval (world pixels at the given zoom) for one
+  // axis. When the viewport fits inside the pan box this is the strict
+  // "viewport stays inside the pan box" interval. Near and below the zoom
+  // where the viewport becomes larger than the pan box, the interval relaxes
+  // smoothly into a small fixed slack around the archipelago, so the country
+  // stays in view without snapping the camera while zooming.
+  function phAxisCenterRange(minPx, maxPx, halfViewportPx, slackPx, bandPx) {
+    const halfPan = Math.max(0, (maxPx - minPx) / 2);
+    const band = Math.max(1, bandPx);
+    let extra;
+    if (halfViewportPx >= halfPan) {
+      extra = halfViewportPx - halfPan + slackPx;
+    } else {
+      const t = Math.max(0, Math.min(1, (halfViewportPx - (halfPan - band)) / band));
+      const eased = t * t * (3 - 2 * t);
+      extra = slackPx * eased;
+    }
+    return [minPx + halfViewportPx - extra, maxPx - halfViewportPx + extra];
+  }
+
+  function clampCenterToPhilippines(center, zoom, size) {
+    const ll = L.latLng(center);
+    const z = clampZoom(Number.isFinite(Number(zoom)) ? Number(zoom) : map.getZoom());
+    const viewSize = size || map.getSize();
+    if (!ll || !Number.isFinite(ll.lat) || !Number.isFinite(ll.lng)) return ll;
+    if (!viewSize || !(viewSize.x > 0) || !(viewSize.y > 0)) return ll;
+
+    const centerPx = map.project(ll, z);
+    const panNW = map.project(L.latLng(PH_VIEW.pan.north, PH_VIEW.pan.west), z);
+    const panSE = map.project(L.latLng(PH_VIEW.pan.south, PH_VIEW.pan.east), z);
+
+    const panMidY = (panNW.y + panSE.y) / 2;
+    const panMidLat = map.unproject(L.point(0, panMidY), z).lat;
+    const latPxFor = (degrees) =>
+      Math.abs(
+        map.project(L.latLng(panMidLat - degrees / 2, 0), z).y -
+        map.project(L.latLng(panMidLat + degrees / 2, 0), z).y
+      );
+    const lngPxPerDegree =
+      map.project(L.latLng(0, 1), z).x - map.project(L.latLng(0, 0), z).x;
+
+    const xRange = phAxisCenterRange(
+      panNW.x,
+      panSE.x,
+      viewSize.x / 2,
+      PH_VIEW.slackLng * lngPxPerDegree,
+      PH_VIEW.softBandLng * lngPxPerDegree
+    );
+    const yRange = phAxisCenterRange(
+      panNW.y,
+      panSE.y,
+      viewSize.y / 2,
+      latPxFor(PH_VIEW.slackLat),
+      latPxFor(PH_VIEW.softBandLat)
+    );
+
+    const x = Math.max(xRange[0], Math.min(xRange[1], centerPx.x));
+    const y = Math.max(yRange[0], Math.min(yRange[1], centerPx.y));
+    if (Math.abs(x - centerPx.x) < 0.01 && Math.abs(y - centerPx.y) < 0.01) return ll;
+    const clamped = map.unproject(L.point(x, y), z);
+    return L.latLng(clamped.lat, clamped.lng);
+  }
+
+  function leaveInitialOverview() {
+    viewState.initialOverview = false;
+  }
+
+  function mapTopDockBottom() {
+    const dock = document.querySelector('.top-dock');
+    if (!dock) return 0;
+    const style = window.getComputedStyle(dock);
+    if (style.display === 'none' || style.visibility === 'hidden') return 0;
+    const rect = dock.getBoundingClientRect();
+    return rect.height > 0 ? rect.bottom : 0;
+  }
+
+  function mapRightControlsInset() {
+    const actions = document.querySelector('.map-actions');
+    if (!actions) return 0;
+    const style = window.getComputedStyle(actions);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return 0;
+    const rect = actions.getBoundingClientRect();
+    const viewportWidth = map.getSize().x;
+    if (!(rect.width > 0) || !(rect.height > 0) || rect.left <= 0 || rect.left >= viewportWidth) return 0;
+    const inset = viewportWidth - rect.left;
+    // Only reserve a side rail, never a panel that covers most of the map.
+    return inset < viewportWidth * 0.4 ? inset : 0;
+  }
+
+  function computePhilippinesInitialView() {
+    const size = map.getSize();
+    const mobile = window.matchMedia('(max-width: 760px)').matches;
+    const gap = PH_VIEW.initialGap;
+    // The map fills the app shell (viewport). Do not use getBoundingClientRect
+    // on the map here: the guest landing scales the map with a CSS transform.
+    const dockBottom = mapTopDockBottom();
+    const topPad = dockBottom > 0 ? dockBottom + gap.top : gap.top;
+    const bottomPad = mobile ? gap.mobileBottom : gap.bottom;
+    const sidePad = mobile ? gap.mobileSide : gap.side;
+    const availH = Math.max(40, size.y - topPad - bottomPad);
+
+    const nw0 = map.project(L.latLng(PH_VIEW.land.north, PH_VIEW.land.west), 0);
+    const se0 = map.project(L.latLng(PH_VIEW.land.south, PH_VIEW.land.east), 0);
+    const boundsW = se0.x - nw0.x;
+    const boundsH = se0.y - nw0.y;
+    const snap = map.options.zoomSnap || 0.25;
+    const fittedZoom = (availW) => {
+      const exactZoom = Math.min(Math.log2(availW / boundsW), Math.log2(availH / boundsH));
+      return clampZoom(Math.floor((exactZoom + 1e-6) / snap) * snap);
+    };
+
+    // Normally the land box is centred in the viewport. Only when the floating
+    // control rail would cover the archipelago's eastern edge (narrow phones)
+    // do we treat the rail as reserved space and shrink/shift the fit.
+    const fullAvailW = Math.max(40, size.x - sidePad * 2);
+    let availW = fullAvailW;
+    let zoom = fittedZoom(availW);
+    let desiredX = size.x / 2;
+    const controlsInset = mapRightControlsInset();
+    const landWidth = boundsW * Math.pow(2, zoom);
+    const overlapsRail =
+      controlsInset > 0 &&
+      size.x / 2 + landWidth / 2 > size.x - controlsInset - 6;
+    if (overlapsRail) {
+      const rightPad = controlsInset + sidePad;
+      availW = Math.max(40, size.x - sidePad - rightPad);
+      zoom = fittedZoom(availW);
+      desiredX = sidePad + availW / 2;
+    }
+    const desiredY = topPad + availH / 2;
+
+    const nw = map.project(L.latLng(PH_VIEW.land.north, PH_VIEW.land.west), zoom);
+    const se = map.project(L.latLng(PH_VIEW.land.south, PH_VIEW.land.east), zoom);
+    const centerPx = L.point(
+      (nw.x + se.x) / 2 + (size.x / 2 - desiredX),
+      (nw.y + se.y) / 2 + (size.y / 2 - desiredY)
+    );
+    const rawCenter = map.unproject(centerPx, zoom);
+    const center = clampCenterToPhilippines(rawCenter, zoom, size);
+    return { center, zoom };
+  }
+
+  function applyInitialPhilippinesView() {
+    if (!viewState.initialOverview) return;
+    const view = computePhilippinesInitialView();
+    viewState.applyingInitial = true;
+    try {
+      setLeafletView(view.center, view.zoom);
+      if (cameraAvailable() && maplibreMap && camera.active) {
+        const bearing = normalizeBearing(maplibreMap.getBearing());
+        const pitch = clampPitch(maplibreMap.getPitch());
+        maplibreMap.jumpTo({
+          center: [view.center.lng, view.center.lat],
+          zoom: view.zoom - 1,
+          bearing,
+          pitch
+        });
+      }
+    } finally {
+      viewState.applyingInitial = false;
+    }
+  }
+
+  // Leaflet's stock bounds code only understands a single box and centres the
+  // viewport when the viewport is bigger than that box. Replace its clamping
+  // hooks on this map instance with the Philippines-aware versions, and make
+  // native drag / panBy / flyTo targets pass through the same clamp.
+  function setupPhilippinesPanLimits() {
+    map._limitCenter = function (center, zoom) {
+      const z = Number.isFinite(Number(zoom)) ? Number(zoom) : this.getZoom();
+      return clampCenterToPhilippines(center, z, this.getSize());
+    };
+
+    map._limitOffset = function (offset, maxBounds) {
+      const off = L.point(offset);
+      if (!off.x && !off.y) return off;
+      const z = this.getZoom();
+      const current = this.getCenter();
+      const candidatePx = this.project(current, z).add(off);
+      const candidate = this.unproject(candidatePx, z);
+      const clamped = clampCenterToPhilippines(candidate, z, this.getSize());
+      const correction = this.project(clamped, z).subtract(candidatePx);
+      return off.add(correction);
+    };
+
+    const dragging = map.dragging;
+    if (dragging && dragging._draggable) {
+      const draggable = dragging._draggable;
+      if (dragging._onPreDragLimit) {
+        draggable.off('predrag', dragging._onPreDragLimit, dragging);
+      }
+      // Leaflet's dragging handler re-binds `_onPreDragLimit` every time the
+      // handler is re-enabled (for example after leaving the rotated camera),
+      // so neutralise the method as well as removing the current listener.
+      dragging._onPreDragLimit = function () {};
+      draggable.on('dragstart', () => {
+        dragging._wmStartCenter = map.getCenter();
+        dragging._wmStartZoom = map.getZoom();
+      }, dragging);
+      draggable.on('predrag', () => {
+        const startPos = draggable._startPos;
+        const nextPos = draggable._newPos;
+        if (!startPos || !nextPos || !dragging._wmStartCenter) return;
+        const dx = nextPos.x - startPos.x;
+        const dy = nextPos.y - startPos.y;
+        if (!dx && !dy) return;
+        const z = dragging._wmStartZoom;
+        const startPx = map.project(dragging._wmStartCenter, z);
+        const candidate = map.unproject(startPx.subtract(L.point(dx, dy)), z);
+        const clamped = clampCenterToPhilippines(candidate, z, map.getSize());
+        const allowedDelta = startPx.subtract(map.project(clamped, z));
+        draggable._newPos = startPos.add(allowedDelta);
+      }, dragging);
+    }
+
+    const nativePanBy = map.panBy.bind(map);
+    map.panBy = function (offset, options) {
+      if (!viewState.applyingInitial) leaveInitialOverview();
+      const pt = L.point(offset).round();
+      if (!pt.x && !pt.y) return nativePanBy(pt, options);
+      return nativePanBy(this._limitOffset(pt, this.options.maxBounds), options);
+    };
+
+    const nativeFlyTo = map.flyTo.bind(map);
+    map.flyTo = function (center, zoom, options) {
+      const targetZoom = clampZoom(zoom == null ? this.getZoom() : Number(zoom));
+      const clamped = clampCenterToPhilippines(L.latLng(center), targetZoom, this.getSize());
+      return nativeFlyTo(clamped, targetZoom, options);
+    };
+
+    ['fitBounds', 'flyToBounds'].forEach((name) => {
+      const native = map[name].bind(map);
+      map[name] = function (bounds, options) {
+        leaveInitialOverview();
+        return native(bounds, options);
+      };
+    });
+  }
+
+  function enforcePhilippinesViewport() {
+    const z = map.getZoom();
+    const current = map.getCenter();
+    const clamped = clampCenterToPhilippines(current, z, map.getSize());
+    if (clamped.distanceTo(current) < 0.05) return;
+    if (cameraAvailable() && camera.active) {
+      cameraAnimateTo(clamped, z, { animate: false });
+    } else {
+      setLeafletView(clamped, z);
+    }
+  }
+
+  function schedulePhilippinesResize() {
+    if (viewState.resizeRaf) cancelAnimationFrame(viewState.resizeRaf);
+    viewState.resizeRaf = requestAnimationFrame(() => {
+      viewState.resizeRaf = 0;
+      map.invalidateSize({ pan: false });
+      if (viewState.initialOverview) applyInitialPhilippinesView();
+      else enforcePhilippinesViewport();
+    });
+  }
 
   function createOsmTileLayer() {
     const layer = L.tileLayer(CONFIG.tileUrl, {
@@ -459,15 +744,16 @@
   // hooks. zoomSnap is bypassed so continuous (mid-gesture) zooms are stored
   // exactly; grid snapping happens when gestures/commands settle.
   function setLeafletView(center, zoom) {
-    const ll = L.latLng(center);
+    const z = Number.isFinite(Number(zoom)) ? Number(zoom) : map.getZoom();
+    const ll = clampCenterToPhilippines(L.latLng(center), z, map.getSize());
     const savedSnap = map.options.zoomSnap;
     if (savedSnap) map.options.zoomSnap = 0;
     try {
       // `reset` skips Leaflet's animated zoom/pan attempts; without it the
       // native setView would call `this.panBy` for same-zoom moves, which is
       // our camera override while rotated — recursing back into setView.
-      if (leafletOriginals.setView) leafletOriginals.setView(ll, zoom, { animate: false, reset: true });
-      else map.setView(ll, zoom, { animate: false, reset: true });
+      if (leafletOriginals.setView) leafletOriginals.setView(ll, z, { animate: false, reset: true });
+      else map.setView(ll, z, { animate: false, reset: true });
     } finally {
       map.options.zoomSnap = savedSnap;
     }
@@ -532,8 +818,13 @@
       if (step > 1500) { sx *= 1500 / step; sy *= 1500 / step; }
       center = lngLatShiftPx(center, sx, sy, zoomGL);
     }
-    projectWith(center);
-    return center;
+    // Keep every solved camera position inside the Philippines viewport; when
+    // the pointer pushes past an edge the map stops there (the grabbed anchor
+    // naturally slides instead of dragging the camera out of the country).
+    const clamped = clampCenterToPhilippines(L.latLng(center.lat, center.lng), zoomLeaflet, map.getSize());
+    const result = { lat: clamped.lat, lng: clamped.lng };
+    projectWith(result);
+    return result;
   }
 
   // Shadow vector pane ----------------------------------------------------
@@ -992,12 +1283,16 @@
     if (cameraAvailable()) {
       const zNow = map.getZoom();
       const zGrid = clampZoom(snapZoom(zNow));
-      if (Math.abs(zGrid - zNow) > 0.001) setLeafletView(map.getCenter(), zGrid);
-      const c = map.getCenter();
+      const raw = map.getCenter();
+      let c = clampCenterToPhilippines(raw, zGrid, map.getSize());
+      if (Math.abs(zGrid - zNow) > 0.001 || c.distanceTo(raw) > 0.01) {
+        setLeafletView(c, zGrid);
+        c = map.getCenter();
+      }
       try {
         maplibreMap.jumpTo({
           center: [c.lng, c.lat],
-          zoom: map.getZoom() - 1,
+          zoom: zGrid - 1,
           bearing: 0,
           pitch: 0
         });
@@ -1039,10 +1334,15 @@
     if (!cameraAvailable() || !maplibreMap) return;
     // Park the continuous zoom back onto the map's zoom grid.
     const zoom = clampZoom(snapZoom(map.getZoom()));
-    const c = maplibreMap.getCenter();
+    const rawCenter = maplibreMap.getCenter();
+    const c = clampCenterToPhilippines(L.latLng(rawCenter.lat, rawCenter.lng), zoom, map.getSize());
     const bearing = normalizeBearing(maplibreMap.getBearing());
     const pitch = clampPitch(maplibreMap.getPitch());
-    if (Math.abs(zoom - (maplibreMap.getZoom() + 1)) > 0.001) {
+    const needsJump =
+      Math.abs(zoom - (maplibreMap.getZoom() + 1)) > 0.001 ||
+      Math.abs(rawCenter.lat - c.lat) > 1e-6 ||
+      Math.abs(rawCenter.lng - c.lng) > 1e-6;
+    if (needsJump) {
       maplibreMap.jumpTo({ center: [c.lng, c.lat], zoom: zoom - 1, bearing, pitch });
       camera.bearing = bearing;
       camera.pitch = pitch;
@@ -1086,10 +1386,19 @@
     camera.animZoom = false;
     camera.holdUntil = 0;
     const glCenter = maplibreMap.getCenter();
-    const glZoom = maplibreMap.getZoom() + 1;
+    const glZoom = clampZoom(maplibreMap.getZoom() + 1);
+    const clamped = clampCenterToPhilippines(L.latLng(glCenter.lat, glCenter.lng), glZoom, map.getSize());
     camera.bearing = normalizeBearing(maplibreMap.getBearing());
     camera.pitch = normalizePitch(maplibreMap.getPitch());
-    setLeafletView([glCenter.lat, glCenter.lng], clampZoom(glZoom));
+    if (
+      Math.abs(glCenter.lat - clamped.lat) > 1e-6 ||
+      Math.abs(glCenter.lng - clamped.lng) > 1e-6
+    ) {
+      try {
+        maplibreMap.jumpTo({ center: [clamped.lng, clamped.lat] });
+      } catch (error) { /* GL torn down */ }
+    }
+    setLeafletView([clamped.lat, clamped.lng], glZoom);
   }
 
   // Camera commands -------------------------------------------------------
@@ -1121,8 +1430,8 @@
   // (so overlay math stays exact) while the GL camera animates there with
   // suppressSync blocking the plugin from snapping GL back mid-flight.
   function runGlCamera(centerLL, targetZoom, bearing, pitch, animate, durationMs, holdMs) {
-    const c = L.latLng(centerLL);
     const z = clampZoom(targetZoom);
+    const c = clampCenterToPhilippines(L.latLng(centerLL), z, map.getSize());
     camera.bearing = bearing;
     camera.pitch = pitch;
     const glCenter = maplibreMap.getCenter();
@@ -1211,6 +1520,7 @@
   // Rotate/tilt only (compass + tilt buttons): keep the current center/zoom.
   function setCameraView(target, options) {
     if (!cameraAvailable()) return;
+    leaveInitialOverview();
     const bearing = normalizeBearing(target.bearing || 0);
     const pitch = clampPitch(target.pitch || 0);
     cancelPanInertia();
@@ -1401,6 +1711,7 @@
       }
       pan.moved = true;
       pan.samples = [];
+      leaveInitialOverview();
       state.followUserLocation = false;
       els.map.classList.add('map-panning');
       map.fire('dragstart');
@@ -1518,6 +1829,7 @@
       if (Math.abs(e.clientX - r.startX) + Math.abs(e.clientY - r.startY) <= CAMERA_TUNING.dragClickTolerance) return;
       r.moved = true;
       r.samples = [];
+      leaveInitialOverview();
     }
     const now = performance.now();
     const dt = Math.max(1, now - r.lastTime);
@@ -1607,6 +1919,7 @@
 
   function beginPinch(touches) {
     if (!cameraAvailable() || camera.pinch || touches.length < 2) return;
+    leaveInitialOverview();
     cancelPanInertia();
     cancelRotateInertia();
     cancelWheelZoom();
@@ -1676,6 +1989,7 @@
     pinch.travel += Math.abs(dist - prevDist) + Math.abs(dAngle) * 90 + Math.abs(dy);
     if (!pinch.moved && pinch.travel > 3) {
       pinch.moved = true;
+      leaveInitialOverview();
       markCameraDrag();
     }
     // Twisting clockwise (positive dAngle in screen coordinates) turns the
@@ -1701,12 +2015,13 @@
     // Park the continuous zoom back onto the map's zoom grid (≤ half a step).
     const zNow = map.getZoom();
     const zSnap = clampZoom(snapZoom(zNow));
-    const c = map.getCenter();
+    const raw = map.getCenter();
+    const c = clampCenterToPhilippines(raw, zSnap, map.getSize());
     const bearing = normalizeBearing(pinch.bearing);
     const pitch = normalizePitch(pinch.pitch);
     camera.bearing = bearing;
     camera.pitch = pitch;
-    if (Math.abs(zSnap - zNow) > 0.001) {
+    if (Math.abs(zSnap - zNow) > 0.001 || c.distanceTo(raw) > 0.01) {
       maplibreMap.jumpTo({ center: [c.lng, c.lat], zoom: zSnap - 1, bearing, pitch });
       setLeafletView(c, zSnap);
     }
@@ -1893,10 +2208,11 @@
     if (!cameraAvailable()) return;
     const zNow = map.getZoom();
     const zSnap = clampZoom(snapZoom(zNow));
-    const c = map.getCenter();
+    const raw = map.getCenter();
+    const c = clampCenterToPhilippines(raw, zSnap, map.getSize());
     camera.bearing = normalizeBearing(maplibreMap.getBearing());
     camera.pitch = normalizePitch(maplibreMap.getPitch());
-    if (Math.abs(zSnap - zNow) > 0.001) {
+    if (Math.abs(zSnap - zNow) > 0.001 || c.distanceTo(raw) > 0.01) {
       maplibreMap.jumpTo({ center: [c.lng, c.lat], zoom: zSnap - 1, bearing: camera.bearing, pitch: camera.pitch });
       setLeafletView(c, zSnap);
     }
@@ -1907,6 +2223,7 @@
     els.map.addEventListener('gesturestart', (e) => {
       if (!cameraAvailable() || camera.pinch) return;
       e.preventDefault();
+      leaveInitialOverview();
       cancelPanInertia();
       cancelRotateInertia();
       cancelWheelZoom();
@@ -1992,7 +2309,6 @@
   // Keyboard panning/zooming while rotated/tilted ---------------------------
 
   function onCameraKeyDown(e) {
-    if (!camera.active || !cameraAvailable()) return;
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     const target = e.target;
     if (
@@ -2001,8 +2317,14 @@
         (target.tagName && /^(INPUT|TEXTAREA|SELECT|BUTTON|A|LABEL)$/.test(target.tagName)))
     ) return;
     const key = e.key;
+    const panKey = key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown';
+    const zoomKey = key === '+' || key === '=' || key === '-' || key === '_';
+    // Arrow/zoom keys also drive Leaflet's native keyboard handler while the
+    // camera is north-up; either way the user has taken control of the map.
+    if (panKey || zoomKey) leaveInitialOverview();
+    if (!camera.active || !cameraAvailable()) return;
     const stepPx = e.shiftKey ? 160 : 70;
-    if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown') {
+    if (panKey) {
       e.preventDefault();
       const dx = key === 'ArrowLeft' ? stepPx : key === 'ArrowRight' ? -stepPx : 0;
       const dy = key === 'ArrowUp' ? stepPx : key === 'ArrowDown' ? -stepPx : 0;
@@ -2097,6 +2419,7 @@
       if (isUiTarget(e.target)) return;
       e.preventDefault();
       e.stopPropagation();
+      leaveInitialOverview();
       cameraZoomTo(map.getZoom() + (e.shiftKey ? -1 : 1));
     }, true);
 
@@ -2154,6 +2477,7 @@
     // While the camera is rotated/tilted, Leaflet view changes run on the GL
     // camera (preserving bearing/pitch); north-up calls run the stock path.
     map.setView = function (center, zoom, options) {
+      if (!viewState.applyingInitial) leaveInitialOverview();
       if (!camera.active || !cameraAvailable()) {
         return leafletOriginals.setView.call(this, center, zoom, options);
       }
@@ -2185,14 +2509,16 @@
     };
 
     map.flyTo = function (center, zoom, options) {
-      if (!camera.active || !cameraAvailable()) {
-        return leafletOriginals.flyTo.call(this, center, zoom, options);
-      }
+      if (!viewState.applyingInitial) leaveInitialOverview();
       const targetZoom = clampZoom(zoom == null ? this.getZoom() : Number(zoom));
-      let ll = L.latLng(center);
+      const clamped = clampCenterToPhilippines(L.latLng(center), targetZoom, this.getSize());
+      if (!camera.active || !cameraAvailable()) {
+        return leafletOriginals.flyTo.call(this, clamped, targetZoom, options);
+      }
+      let ll = clamped;
       try {
         ll = this._limitCenter(ll, targetZoom, this.options.maxBounds) || ll;
-      } catch (error) { /* keep the raw center */ }
+      } catch (error) { /* keep the clamped center */ }
       const animate = !(options && options.animate === false) && !prefersReducedMotion;
       const rawDuration = options && typeof options.duration === 'number'
         ? options.duration
@@ -2203,6 +2529,7 @@
     };
 
     map.panBy = function (offset, options) {
+      if (!viewState.applyingInitial) leaveInitialOverview();
       if (!camera.active || !cameraAvailable()) {
         return leafletOriginals.panBy.call(this, offset, options);
       }
@@ -3420,7 +3747,11 @@
       });
   }
 
-  startBaseMap();
+  setupPhilippinesPanLimits();
+  applyInitialPhilippinesView();
+  // Defer one microtask so the module's `state` declaration below is
+  // initialised before the basemap fallback can synchronously touch the UI.
+  queueMicrotask(startBaseMap);
   map.on('moveend', () => scheduleTreeUpdate());
 
   /* ------------------------------------------------------------------------
@@ -3434,6 +3765,7 @@
     locating: false,
     locateToken: 0,
     locateAuto: false,
+    locateFocus: true,
     pendingLocateManual: false,
     followSuspendedUntil: 0,
     zoomDistanceText: '',
@@ -4714,7 +5046,7 @@
       // getCurrentPosition is slow to answer. Claim the request so its pending
       // callback is ignored, and run the normal success/center flow once.
       state.locateToken += 1;
-      handleLocationSuccess(position, { auto: state.locateAuto });
+      handleLocationSuccess(position, { auto: state.locateAuto, focus: state.locateFocus });
       return;
     }
     // Stabilize first: the pin stays frozen while the device is stationary and
@@ -4774,6 +5106,7 @@
 
   function locateUser(options) {
     const auto = Boolean(options && options.auto === true);
+    const focus = !(options && options.focus === false);
     if (state.locating) {
       if (!auto) state.pendingLocateManual = true;
       return;
@@ -4793,13 +5126,14 @@
 
     state.locateToken += 1;
     state.locateAuto = auto;
+    state.locateFocus = focus;
     const token = state.locateToken;
     setLocatingUI(true);
     try {
       navigator.geolocation.getCurrentPosition(
         (position) => {
           if (token !== state.locateToken) return;
-          handleLocationSuccess(position, { auto });
+          handleLocationSuccess(position, { auto, focus });
         },
         (error) => {
           if (token !== state.locateToken) return;
@@ -4843,7 +5177,8 @@
   }
 
   function focusUserLocation(latlng, animate) {
-    const targetZoom = Math.max(map.getZoom(), CONFIG.defaultZoom);
+    leaveInitialOverview();
+    const targetZoom = Math.max(map.getZoom(), CONFIG.userLocationZoom);
     const targetCenter = locationViewTarget(latlng, targetZoom);
     const shouldAnimate = Boolean(animate) && !prefersReducedMotion;
     // Give live-location follows a short quiet window while the camera moves.
@@ -4856,27 +5191,25 @@
     updateZoomDistanceLabel();
   }
 
-  // Keep the guest landing on its old city-scale satellite backdrop, while a
-  // signed-in session switches to the 50 m default view until auto-location
-  // centers on the user's fresh GPS fix.
+  // Role changes (guest landing -> signed-in passenger/driver) must not reset
+  // the Philippines overview or jump to a default city view. While the user has
+  // not moved the map yet, re-fit the country for the updated layout (for
+  // example, once the signed-in top dock becomes visible).
   function syncRoleView(role) {
-    if (role === 'guest') {
-      if (!state.userLatLng && Math.abs(map.getZoom() - landingZoom) > 0.01) {
-        map.setView(CONFIG.defaultCenter, landingZoom, { animate: false });
-      }
-      updateZoomDistanceLabel();
-      return;
-    }
-    if (!state.userLatLng && !state.locating && map.getZoom() < CONFIG.defaultZoom) {
-      map.setView(CONFIG.defaultCenter, CONFIG.defaultZoom, { animate: false });
-    }
+    if (viewState.initialOverview) applyInitialPhilippinesView();
     updateZoomDistanceLabel();
   }
 
   function autoLocateUser(options) {
     const force = Boolean(options && options.force === true);
-    // A request is already in flight; its success handler will center the map.
-    if (state.locating) return;
+    const focus = !(options && options.focus === false);
+    // A request is already in flight; its success handler will place the
+    // marker. A focus request made while it runs (for example, the user opens
+    // the account panel manually) is honored when that fix arrives.
+    if (state.locating) {
+      if (focus) state.pendingLocateManual = true;
+      return;
+    }
     const now = Date.now();
     const recent = !force && Boolean(
       state.userLatLng &&
@@ -4884,6 +5217,7 @@
       now - state.lastLocationAt < 1500
     );
     if (recent) {
+      if (!focus) return;
       // The panel may have just opened (or finished sliding in): bring the
       // fresh position into the visible map area without a redundant GPS call.
       state.followUserLocation = !isDriverSession();
@@ -4892,7 +5226,7 @@
     }
     // Always request a fresh real-time fix (including after login and whenever
     // the account panel is opened), never just re-use a cached position.
-    locateUser({ auto: true });
+    locateUser({ auto: true, focus });
   }
 
   function notifyUserLocation(latlng, accuracy, options) {
@@ -4961,8 +5295,12 @@
       startUserLocationWatch();
     }
 
-    state.followUserLocation = !isDriverSession();
-    focusUserLocation(latlng, true);
+    // Boot / deep-link auto-location only places the marker and feeds distance
+    // listeners; it must not steal the Philippines overview. An explicit locate
+    // click (including one queued while an auto request was in flight) focuses.
+    const shouldFocus = pendingManual || !(options && options.focus === false);
+    state.followUserLocation = !isDriverSession() && shouldFocus;
+    if (shouldFocus) focusUserLocation(latlng, true);
     notifyUserLocation(latlng, accuracy, { heading, speed });
 
     if (Number.isFinite(accuracy) && accuracy > 200) {
@@ -5218,6 +5556,7 @@
   }
 
   function focusMapOnPoint(point, marker) {
+    leaveInitialOverview();
     state.followUserLocation = false;
     const token = ++state.focusToken;
     let fallbackTimer = null;
@@ -5980,8 +6319,14 @@
     els.directionsToggle.addEventListener('click', toggleDirections);
     els.locateBtn.addEventListener('click', () => locateUser());
     els.pinBtn.addEventListener('click', () => setMode('pin'));
-    els.zoomIn.addEventListener('click', () => map.zoomIn());
-    els.zoomOut.addEventListener('click', () => map.zoomOut());
+    els.zoomIn.addEventListener('click', () => {
+      leaveInitialOverview();
+      map.zoomIn();
+    });
+    els.zoomOut.addEventListener('click', () => {
+      leaveInitialOverview();
+      map.zoomOut();
+    });
     els.hintCancel.addEventListener('click', clearMode);
 
     // Keep the zoom-distance readout in sync with every zoom/pan path: buttons,
@@ -6031,10 +6376,22 @@
       });
     });
 
+    // Any direct user gesture on the map (native or camera-driven) ends the
+    // initial-overview mode so a later resize does not undo the user's view.
+    els.map.addEventListener('wheel', leaveInitialOverview, { passive: true });
+    els.map.addEventListener('touchstart', leaveInitialOverview, { passive: true });
+    map.on('dragstart', leaveInitialOverview);
+
     window.addEventListener('resize', () => {
       updateMobilePanelOffset();
       updateZoomDistanceLabel();
+      schedulePhilippinesResize();
     });
+    if (typeof ResizeObserver === 'function') {
+      // Catches layout-driven size changes (mobile browser chrome, panel layout)
+      // even when the window resize event itself is delayed or absent.
+      new ResizeObserver(() => schedulePhilippinesResize()).observe(els.map);
+    }
     if ('ResizeObserver' in window) {
       const panelObserver = new ResizeObserver(updateMobilePanelOffset);
       panelObserver.observe(els.panel);
@@ -6125,8 +6482,15 @@
 
   function init() {
     bindEvents();
-    map.on('dragstart click', () => {
+    map.on('dragstart click dblclick', () => {
       state.followUserLocation = false;
+      leaveInitialOverview();
+    });
+    // Any map movement or zoom that did not come from the initial fit (native
+    // keyboard, wheel, box zoom, zoom controls, programmatic focus, ...) ends
+    // the initial-overview lock so later layout changes keep the user's view.
+    map.on('movestart zoomstart', () => {
+      if (!viewState.applyingInitial) leaveInitialOverview();
     });
     window.addEventListener('pagehide', stopUserLocationWatch);
     updateSearchClear();
@@ -6134,7 +6498,11 @@
     renderRouteState();
     updateMobilePanelOffset();
     updateZoomDistanceLabel();
-    window.requestAnimationFrame(() => map.invalidateSize());
+    window.requestAnimationFrame(() => {
+      map.invalidateSize({ pan: false });
+      if (viewState.initialOverview) applyInitialPhilippinesView();
+      else enforcePhilippinesViewport();
+    });
   }
 
   init();

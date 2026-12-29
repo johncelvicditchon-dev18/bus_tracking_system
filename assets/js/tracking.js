@@ -1930,8 +1930,9 @@
      Panel open/close + sign out
      ------------------------------------------------------------------------ */
 
-  function openPanel() {
+  function openPanel(options) {
     if (!state.user || state.panelOpen) return;
+    const focusLocation = !(options && options.focus === false);
     bridge.hideTopResults();
     bridge.clearMode();
     if (document.body.classList.contains('directions-open')) bridge.closeDirections();
@@ -1951,8 +1952,10 @@
     refreshBuses();
     // Locate after the panel has its final size so the signed-in user's fresh
     // real-time GPS fix settles in the visible map area above the bottom sheet.
+    // Boot/deep-link auto-opens keep the Philippines overview; opening the panel
+    // yourself still centers on your position.
     if (typeof bridge.autoLocateUser === 'function') {
-      bridge.autoLocateUser({ force: true });
+      bridge.autoLocateUser({ force: true, focus: focusLocation });
     }
   }
 
@@ -2162,8 +2165,10 @@
 
     startLiveUpdates();
     // Auto-locate the signed-in passenger or driver immediately after login
-    // (including the post-auth redirect back to the map with ?welcome=1).
-    if (typeof bridge.autoLocateUser === 'function') bridge.autoLocateUser();
+    // (including the post-auth redirect back to the map with ?welcome=1). The
+    // marker and distance data are populated without moving the initial
+    // Philippines overview.
+    if (typeof bridge.autoLocateUser === 'function') bridge.autoLocateUser({ focus: false });
     if (isDriver() && user.travelActive && !travel.active) resumeTravel();
 
     if (deepLink) {
@@ -2177,7 +2182,7 @@
       if (hasWelcome) stripWelcomeParam();
       window.setTimeout(() => {
         if (!state.user) return;
-        openPanel();
+        openPanel({ focus: false });
         if (isDriver()) {
           showToast(
             user.busPlateNumber
