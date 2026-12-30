@@ -127,6 +127,15 @@
     return typeof value === 'string' && AGENCY_LOGO_RE.test(value) ? value : null;
   }
 
+  function normalizeAgencyApprovalStatus(value) {
+    return value === 'pending' || value === 'approved' || value === 'rejected' ? value : 'none';
+  }
+
+  function profileTimestamp(value) {
+    const number = Number(value);
+    return Number.isFinite(number) && number > 0 ? number : null;
+  }
+
   function validatePlateNumber(value) {
     const plate = String(value || '').trim();
     if (plate.length < 4 || plate.length > 15) {
@@ -261,6 +270,129 @@
     return instance.fsMod.doc(instance.fs, ...segments);
   }
 
+  function publicAgencyRecord(id, data) {
+    const source = data && typeof data === 'object' ? data : {};
+    return {
+      id: String(source.id || id || '').trim(),
+      agencyName: profileAgencyName(source.agencyName),
+      agencyLogo: profileAgencyLogo(source.agencyLogo)
+    };
+  }
+
+  function publicDriverApplication(id, data) {
+    const source = data && typeof data === 'object' ? data : {};
+    return {
+      id: String(source.driverId || source.id || id || '').trim(),
+      name: String(source.driverName || source.name || 'Unknown driver'),
+      email: String(source.email || ''),
+      busPlateNumber: source.plateNumber || source.busPlateNumber || null,
+      travelActive: Boolean(source.travelActive),
+      agencyId: source.agencyId ? String(source.agencyId) : null,
+      agencyName: profileAgencyName(source.agencyName),
+      agencyApprovalStatus: normalizeAgencyApprovalStatus(source.status || source.agencyApprovalStatus),
+      agencyRequestedAt: profileTimestamp(source.requestedAt || source.agencyRequestedAt),
+      agencyReviewedAt: profileTimestamp(source.reviewedAt || source.agencyReviewedAt),
+      updatedAt: Number(source.updatedAt) || 0
+    };
+  }
+
+  async function syncFirebaseAgencyDirectory(instance, profile) {
+    if (!profile || profile.role !== 'admin' || !profile.agencyName) return;
+    try {
+      const ref = firestoreDoc(instance, 'agencies', profile.id);
+      const existing = await instance.fsMod.getDoc(ref);
+      const data = existing.exists() ? existing.data() || {} : null;
+      if (data && data.agencyName === profile.agencyName && (data.agencyLogo || null) === (profile.agencyLogo || null)) return;
+      await instance.fsMod.setDoc(ref, {
+        id: profile.id,
+        agencyName: profile.agencyName,
+        agencyLogo: profile.agencyLogo || null,
+        adminName: profile.name,
+        updatedAt: fbNow()
+      }, { merge: true });
+    } catch (error) {
+      // The directory sync is best-effort; saving the profile still works.
+    }
+  }
+
+  async function readFirebaseDriverAgency(instance, uid) {
+    try {
+      const snapshot = await instance.fsMod.getDoc(firestoreDoc(instance, 'agencyDrivers', uid));
+      if (!snapshot.exists()) return null;
+      const data = snapshot.data() || {};
+      const agencyId = data.agencyId ? String(data.agencyId) : null;
+      let agencyName = profileAgencyName(data.agencyName);
+      let agencyLogo = profileAgencyLogo(data.agencyLogo);
+      if (agencyId) {
+        try {
+          const agencySnapshot = await instance.fsMod.getDoc(firestoreDoc(instance, 'agencies', agencyId));
+          if (agencySnapshot.exists()) {
+            const agency = publicAgencyRecord(agencyId, agencySnapshot.data());
+            if (agency.agencyName) {
+              agencyName = agency.agencyName;
+              agencyLogo = agency.agencyLogo;
+            }
+          }
+        } catch (error) {
+          // Keep the snapshot stored on the driver request.
+        }
+      }
+      return {
+        agencyId,
+        agencyName,
+        agencyLogo,
+        agencyApprovalStatus: normalizeAgencyApprovalStatus(data.status),
+        agencyRequestedAt: profileTimestamp(data.requestedAt),
+        agencyReviewedAt: profileTimestamp(data.reviewedAt)
+      };
+    } catch (error) {
+      return null;
+    }
+  }
+
+  async function withFirebaseDriverAgency(instance, profile) {
+    if (!profile || profile.role !== 'driver') return profile;
+    const agency = await readFirebaseDriverAgency(instance, profile.id);
+    if (!agency) {
+      return {
+        ...profile,
+        agencyId: null,
+        agencyName: null,
+        agencyLogo: null,
+        agencyApprovalStatus: 'none',
+        agencyRequestedAt: null,
+        agencyReviewedAt: null
+      };
+    }
+    return { ...profile, ...agency };
+  }
+
+  function assertFirebaseAgencyApproved(agency) {
+    if (!agency || !agency.agencyId || agency.agencyApprovalStatus === 'none') {
+      throw makeError('Select a transportation agency and wait for approval before switching ON TRAVEL.', 409, 'AGENCY_REQUIRED');
+    }
+    if (!agency.agencyName) {
+      throw makeError('Your selected transportation agency is no longer available. Choose another agency and wait for approval.', 409, 'AGENCY_UNAVAILABLE');
+    }
+    if (agency.agencyApprovalStatus === 'pending') {
+      throw makeError(`${agency.agencyName} has not approved your driver request yet. ON TRAVEL stays locked until your agency approves you.`, 409, 'AGENCY_PENDING');
+    }
+    if (agency.agencyApprovalStatus === 'rejected') {
+      throw makeError(`${agency.agencyName} rejected your driver request. Choose another agency or request approval again.`, 409, 'AGENCY_REJECTED');
+    }
+  }
+
+  async function updateFirebaseDriverApplication(instance, uid, patch) {
+    try {
+      const ref = firestoreDoc(instance, 'agencyDrivers', uid);
+      const snapshot = await instance.fsMod.getDoc(ref);
+      if (!snapshot.exists()) return;
+      await instance.fsMod.setDoc(ref, { ...patch, updatedAt: fbNow() }, { merge: true });
+    } catch (error) {
+      // Keeping the admin directory's copy fresh is best-effort.
+    }
+  }
+
   function firestoreDriversObject(snapshot) {
     const drivers = {};
     try {
@@ -320,8 +452,12 @@
       role: profile.role,
       busPlateNumber: profile.busPlateNumber || null,
       travelActive: profile.travelActive,
+      agencyId: profile.agencyId || null,
       agencyName: profile.agencyName || null,
       agencyLogo: profile.agencyLogo || null,
+      agencyApprovalStatus: 'none',
+      agencyRequestedAt: null,
+      agencyReviewedAt: null,
       provider: String((data && data.provider) || 'password'),
       createdAt: Number(data && data.createdAt) || now,
       updatedAt: now
@@ -410,8 +546,12 @@
       role: data && data.role === 'driver' ? 'driver' : (data && data.role === 'admin' ? 'admin' : 'passenger'),
       busPlateNumber: (data && data.busPlateNumber) || null,
       travelActive: Boolean(data && data.travelActive),
+      agencyId: (data && (data.agencyId || data.agencyRequestId)) || null,
       agencyName: profileAgencyName(data && data.agencyName),
-      agencyLogo: profileAgencyLogo(data && data.agencyLogo)
+      agencyLogo: profileAgencyLogo(data && data.agencyLogo),
+      agencyApprovalStatus: normalizeAgencyApprovalStatus(data && data.agencyApprovalStatus),
+      agencyRequestedAt: profileTimestamp(data && data.agencyRequestedAt),
+      agencyReviewedAt: profileTimestamp(data && data.agencyReviewedAt)
     };
   }
 
@@ -463,6 +603,13 @@
         }
       }
       fbTravel = { uid: user.uid, active: existing.travelActive };
+      if (existing.role === 'admin') {
+        await syncFirebaseAgencyDirectory(instance, existing);
+        return existing;
+      }
+      if (existing.role === 'driver') {
+        return withFirebaseDriverAgency(instance, existing);
+      }
       return existing;
     }
     // Firebase Auth user without a Firestore profile (for example an account
@@ -478,8 +625,12 @@
       role: 'passenger',
       busPlateNumber: null,
       travelActive: false,
+      agencyId: null,
       agencyName: null,
       agencyLogo: null,
+      agencyApprovalStatus: 'none',
+      agencyRequestedAt: null,
+      agencyReviewedAt: null,
       provider: 'password',
       createdAt: now,
       updatedAt: now
@@ -640,8 +791,12 @@
         role,
         busPlateNumber: null,
         travelActive: false,
+        agencyId: null,
         agencyName: null,
         agencyLogo: null,
+        agencyApprovalStatus: 'none',
+        agencyRequestedAt: null,
+        agencyReviewedAt: null,
         provider: 'password',
         createdAt: now,
         updatedAt: now
@@ -734,8 +889,7 @@
       }
 
       if (existing) {
-        fbTravel = { uid: user.uid, active: existing.travelActive };
-        return existing;
+        return await ensureProfile(instance, user);
       }
 
       const email = normalizeEmail(user.email || '');
@@ -765,8 +919,12 @@
         role,
         busPlateNumber: null,
         travelActive: false,
+        agencyId: null,
         agencyName: null,
         agencyLogo: null,
+        agencyApprovalStatus: 'none',
+        agencyRequestedAt: null,
+        agencyReviewedAt: null,
         provider: 'google.com',
         createdAt: now,
         updatedAt: now
@@ -918,6 +1076,7 @@
       if (previous && previous !== plate) {
         await releaseFirebasePlate(instance, previous, user.uid);
       }
+      await updateFirebaseDriverApplication(instance, user.uid, { driverName: profile.name, plateNumber: plate });
       return { ...profile, busPlateNumber: plate };
     },
 
@@ -959,6 +1118,9 @@
       } catch (profileError) {
         // Display name is optional; users/{uid} is the source of truth.
       }
+      if (profile.role === 'driver') {
+        await updateFirebaseDriverApplication(instance, user.uid, { driverName: nextName });
+      }
       return { ...profile, name: nextName };
     },
 
@@ -978,15 +1140,187 @@
       const agencyLogo = validateAgencyLogo(payload && payload.agencyLogo);
       const now = fbNow();
       try {
-        await instance.fsMod.setDoc(firestoreDoc(instance, 'users', user.uid), {
-          agencyName,
-          agencyLogo,
-          updatedAt: now
-        }, { merge: true });
+        await Promise.all([
+          instance.fsMod.setDoc(firestoreDoc(instance, 'users', user.uid), {
+            agencyName,
+            agencyLogo,
+            updatedAt: now
+          }, { merge: true }),
+          instance.fsMod.setDoc(firestoreDoc(instance, 'agencies', user.uid), {
+            id: user.uid,
+            agencyName,
+            agencyLogo,
+            adminName: profile.name,
+            updatedAt: now
+          }, { merge: true })
+        ]);
       } catch (error) {
         throw firebaseError(error);
       }
+      // Keep the agency snapshot on linked drivers current for their dashboard.
+      try {
+        const snapshot = await instance.fsMod.getDocs(instance.fsMod.query(
+          instance.fsMod.collection(instance.fs, 'agencyDrivers'),
+          instance.fsMod.where('agencyId', '==', user.uid)
+        ));
+        await Promise.all(snapshot.docs.map((docSnap) => instance.fsMod.setDoc(docSnap.ref, {
+          agencyName,
+          agencyLogo,
+          updatedAt: now
+        }, { merge: true })).map((pending) => pending.catch(() => {})));
+      } catch (error) {
+        // Driver directories refresh from agencies/{uid} when loaded.
+      }
       return { ...profile, agencyName, agencyLogo };
+    },
+
+    async getAgencies() {
+      const instance = await loadFirebase();
+      requireFirebaseUser(instance);
+      try {
+        const snapshot = await instance.fsMod.getDocs(instance.fsMod.collection(instance.fs, 'agencies'));
+        const agencies = [];
+        snapshot.forEach((docSnap) => {
+          const agency = publicAgencyRecord(docSnap.id, docSnap.data());
+          if (agency.agencyName) agencies.push(agency);
+        });
+        return agencies.sort((a, b) => a.agencyName.localeCompare(b.agencyName));
+      } catch (error) {
+        throw firebaseError(error);
+      }
+    },
+
+    async setDriverAgency(agencyId) {
+      const instance = await loadFirebase();
+      const user = requireFirebaseUser(instance);
+      let profile;
+      try {
+        profile = await ensureProfile(instance, user);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      if (profile.role !== 'driver') throw makeError('Only bus driver accounts can choose a transportation agency.', 403, 'FORBIDDEN');
+      if (profile.travelActive) {
+        throw makeError('Switch OFF TRAVEL before changing your transportation agency.', 409, 'TRAVEL_ACTIVE');
+      }
+      const id = String(agencyId || '').trim();
+      if (!id) throw makeError('Select a transportation agency.', 400, 'INVALID_AGENCY');
+      let agencySnapshot;
+      try {
+        agencySnapshot = await instance.fsMod.getDoc(firestoreDoc(instance, 'agencies', id));
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      const agency = agencySnapshot.exists() ? publicAgencyRecord(id, agencySnapshot.data()) : null;
+      if (!agency || !agency.agencyName) {
+        throw makeError('That transportation agency is not available. Choose another agency.', 404, 'AGENCY_NOT_FOUND');
+      }
+      const sameAgency = profile.agencyId === id;
+      const status = normalizeAgencyApprovalStatus(profile.agencyApprovalStatus);
+      const keepApproval = sameAgency && (status === 'approved' || status === 'pending');
+      const now = fbNow();
+      const record = {
+        driverId: user.uid,
+        agencyId: id,
+        agencyName: agency.agencyName,
+        agencyLogo: agency.agencyLogo,
+        driverName: profile.name,
+        email: profile.email,
+        plateNumber: profile.busPlateNumber || null,
+        travelActive: Boolean(profile.travelActive),
+        status: keepApproval ? status : 'pending',
+        requestedAt: keepApproval && profile.agencyRequestedAt ? profile.agencyRequestedAt : now,
+        reviewedAt: keepApproval && status === 'approved' ? (profile.agencyReviewedAt || now) : null,
+        updatedAt: now
+      };
+      try {
+        await instance.fsMod.setDoc(firestoreDoc(instance, 'agencyDrivers', user.uid), record);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      return {
+        ...profile,
+        agencyId: id,
+        agencyName: agency.agencyName,
+        agencyLogo: agency.agencyLogo,
+        agencyApprovalStatus: record.status,
+        agencyRequestedAt: record.requestedAt,
+        agencyReviewedAt: record.reviewedAt
+      };
+    },
+
+    async getAgencyDrivers() {
+      const instance = await loadFirebase();
+      const user = requireFirebaseUser(instance);
+      let profile;
+      try {
+        profile = await ensureProfile(instance, user);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      if (profile.role !== 'admin') throw makeError('Only administrator accounts can review drivers.', 403, 'FORBIDDEN');
+      try {
+        const snapshot = await instance.fsMod.getDocs(instance.fsMod.query(
+          instance.fsMod.collection(instance.fs, 'agencyDrivers'),
+          instance.fsMod.where('agencyId', '==', user.uid)
+        ));
+        const drivers = [];
+        snapshot.forEach((docSnap) => {
+          drivers.push(publicDriverApplication(docSnap.id, docSnap.data()));
+        });
+        return drivers.sort((a, b) => {
+          const aPending = a.agencyApprovalStatus === 'pending' ? 0 : 1;
+          const bPending = b.agencyApprovalStatus === 'pending' ? 0 : 1;
+          if (aPending !== bPending) return aPending - bPending;
+          return (b.agencyRequestedAt || 0) - (a.agencyRequestedAt || 0);
+        });
+      } catch (error) {
+        throw firebaseError(error);
+      }
+    },
+
+    async reviewDriverAgency(driverId, decision) {
+      const instance = await loadFirebase();
+      const user = requireFirebaseUser(instance);
+      let profile;
+      try {
+        profile = await ensureProfile(instance, user);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      if (profile.role !== 'admin') throw makeError('Only administrator accounts can review drivers.', 403, 'FORBIDDEN');
+      const id = String(driverId || '').trim();
+      if (!id) throw makeError('Choose a driver request to review.', 400, 'INVALID_DRIVER');
+      if (decision !== 'approved' && decision !== 'rejected') {
+        throw makeError('Choose whether to approve or reject this driver.', 400, 'INVALID_DECISION');
+      }
+      if (!profile.agencyName) {
+        throw makeError('Save your transportation agency name before reviewing driver requests.', 409, 'AGENCY_PROFILE_REQUIRED');
+      }
+      const ref = firestoreDoc(instance, 'agencyDrivers', id);
+      let snapshot;
+      try {
+        snapshot = await instance.fsMod.getDoc(ref);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      if (!snapshot.exists() || !snapshot.data() || snapshot.data().agencyId !== user.uid) {
+        throw makeError('Driver request not found for your agency.', 404, 'DRIVER_NOT_FOUND');
+      }
+      const now = fbNow();
+      const existing = snapshot.data();
+      const patch = {
+        status: decision,
+        reviewedAt: now,
+        updatedAt: now
+      };
+      if (decision === 'rejected') patch.travelActive = false;
+      try {
+        await instance.fsMod.setDoc(ref, patch, { merge: true });
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      return publicDriverApplication(id, { ...existing, ...patch });
     },
 
     async setTravel(active, location) {
@@ -1005,6 +1339,8 @@
         if (!profile.busPlateNumber) {
           throw makeError('Set your bus plate number before starting travel.', 409, 'PLATE_REQUIRED');
         }
+        const agency = await readFirebaseDriverAgency(instance, user.uid);
+        assertFirebaseAgencyApproved(agency);
         const fix = cleanLocation(location);
         if (!fix) throw makeError('A valid GPS location is required to start travel.', 400, 'INVALID_LOCATION');
         const liveRecord = {
@@ -1036,6 +1372,7 @@
             }, { merge: true }),
             instance.dbMod.set(instance.dbMod.ref(instance.db, `liveDrivers/${user.uid}`), liveRecord)
           ]);
+          await updateFirebaseDriverApplication(instance, user.uid, { travelActive: true, plateNumber: profile.busPlateNumber });
         } catch (error) {
           // Roll back the durable flags and live record if any write failed.
           const rollbackAt = fbNow();
@@ -1078,6 +1415,7 @@
       } catch (error) {
         throw firebaseError(error);
       }
+      await updateFirebaseDriverApplication(instance, user.uid, { travelActive: false });
       fbTravel = { uid: user.uid, active: false };
       setOnDisconnect(instance, user.uid, false);
       return { ...profile, travelActive: false };
@@ -1088,6 +1426,32 @@
       const user = requireFirebaseUser(instance);
       if (fbTravel.uid !== user.uid || !fbTravel.active) {
         throw makeError('Start travel before sharing your location.', 409, 'NOT_TRAVELING');
+      }
+      const agency = await readFirebaseDriverAgency(instance, user.uid);
+      try {
+        assertFirebaseAgencyApproved(agency);
+      } catch (error) {
+        // Approval was revoked or the agency became unavailable: stop sharing
+        // immediately so passengers do not keep seeing an unapproved bus.
+        const rollbackAt = fbNow();
+        await Promise.allSettled([
+          instance.fsMod.setDoc(firestoreDoc(instance, 'users', user.uid), {
+            travelActive: false,
+            updatedAt: rollbackAt
+          }, { merge: true }),
+          instance.fsMod.setDoc(firestoreDoc(instance, 'drivers', user.uid), {
+            travelActive: false,
+            updatedAt: rollbackAt
+          }, { merge: true }),
+          instance.dbMod.update(instance.dbMod.ref(instance.db, `liveDrivers/${user.uid}`), {
+            travelActive: false,
+            updatedAt: rollbackAt
+          })
+        ]);
+        await updateFirebaseDriverApplication(instance, user.uid, { travelActive: false });
+        fbTravel = { uid: user.uid, active: false };
+        setOnDisconnect(instance, user.uid, false);
+        throw error;
       }
       const fix = cleanLocation(location);
       try {
@@ -1306,6 +1670,25 @@
       });
       return data.user;
     },
+    async getAgencies() {
+      const data = await request('/agencies');
+      return Array.isArray(data.agencies) ? data.agencies : [];
+    },
+    async setDriverAgency(agencyId) {
+      const data = await request('/driver/agency', { method: 'POST', body: { agencyId } });
+      return data.user;
+    },
+    async getAgencyDrivers() {
+      const data = await request('/admin/drivers');
+      return Array.isArray(data.drivers) ? data.drivers : [];
+    },
+    async reviewDriverAgency(driverId, decision) {
+      const data = await request('/admin/drivers/approval', {
+        method: 'POST',
+        body: { driverId, decision }
+      });
+      return data.driver;
+    },
     async setTravel(active, location) {
       const data = await request('/driver/travel', {
         method: 'POST',
@@ -1425,6 +1808,7 @@
   }
 
   function publicUser(user) {
+    const isDriver = user.role === 'driver';
     return {
       id: user.id,
       name: user.name,
@@ -1432,9 +1816,61 @@
       role: user.role,
       busPlateNumber: user.busPlateNumber || null,
       travelActive: Boolean(user.travelActive),
+      agencyId: isDriver ? (user.agencyId || null) : null,
       agencyName: profileAgencyName(user.agencyName),
-      agencyLogo: profileAgencyLogo(user.agencyLogo)
+      agencyLogo: profileAgencyLogo(user.agencyLogo),
+      agencyApprovalStatus: isDriver ? normalizeAgencyApprovalStatus(user.agencyApprovalStatus) : 'none',
+      agencyRequestedAt: isDriver ? profileTimestamp(user.agencyRequestedAt) : null,
+      agencyReviewedAt: isDriver ? profileTimestamp(user.agencyReviewedAt) : null
     };
+  }
+
+  function localAgencyRecord(admin) {
+    return {
+      id: admin.id,
+      agencyName: profileAgencyName(admin.agencyName),
+      agencyLogo: profileAgencyLogo(admin.agencyLogo)
+    };
+  }
+
+  function localDriverApplication(driver) {
+    return {
+      id: driver.id,
+      name: driver.name,
+      email: driver.email,
+      busPlateNumber: driver.busPlateNumber || null,
+      travelActive: Boolean(driver.travelActive),
+      agencyId: driver.agencyId || null,
+      agencyName: profileAgencyName(driver.agencyName),
+      agencyApprovalStatus: normalizeAgencyApprovalStatus(driver.agencyApprovalStatus),
+      agencyRequestedAt: profileTimestamp(driver.agencyRequestedAt),
+      agencyReviewedAt: profileTimestamp(driver.agencyReviewedAt),
+      updatedAt: Number(driver.updatedAt) || Number(driver.createdAt) || 0
+    };
+  }
+
+  function localLinkedAgency(users, driver) {
+    if (!driver || !driver.agencyId) return null;
+    const agency = users.find((item) => item.id === driver.agencyId && item.role === 'admin' && item.agencyName);
+    return agency ? localAgencyRecord(agency) : null;
+  }
+
+  function assertLocalDriverApprovedForTravel(users, driver) {
+    if (!driver || !driver.agencyId || normalizeAgencyApprovalStatus(driver.agencyApprovalStatus) === 'none') {
+      throw makeError('Select a transportation agency and wait for approval before switching ON TRAVEL.', 409, 'AGENCY_REQUIRED');
+    }
+    const agency = localLinkedAgency(users, driver);
+    if (!agency) {
+      throw makeError('Your selected transportation agency is no longer available. Choose another agency and wait for approval.', 409, 'AGENCY_UNAVAILABLE');
+    }
+    const status = normalizeAgencyApprovalStatus(driver.agencyApprovalStatus);
+    if (status === 'pending') {
+      throw makeError(`${agency.agencyName} has not approved your driver request yet. ON TRAVEL stays locked until your agency approves you.`, 409, 'AGENCY_PENDING');
+    }
+    if (status === 'rejected') {
+      throw makeError(`${agency.agencyName} rejected your driver request. Choose another agency or request approval again.`, 409, 'AGENCY_REJECTED');
+    }
+    return agency;
   }
 
   function readUsers() {
@@ -1625,8 +2061,12 @@
         salt,
         busPlateNumber: null,
         travelActive: false,
+        agencyId: null,
         agencyName: null,
         agencyLogo: null,
+        agencyApprovalStatus: 'none',
+        agencyRequestedAt: null,
+        agencyReviewedAt: null,
         createdAt: Date.now()
       };
       users.push(user);
@@ -1719,9 +2159,106 @@
       stored.agencyName = agencyName;
       stored.agencyLogo = agencyLogo;
       stored.updatedAt = Date.now();
+      users.forEach((item) => {
+        if (item.role === 'driver' && item.agencyId === stored.id) {
+          item.agencyName = agencyName;
+          item.agencyLogo = agencyLogo;
+        }
+      });
       writeUsers(users);
       notifyLocal();
       return publicUser(stored);
+    },
+    async getAgencies() {
+      const user = currentLocalUser();
+      if (!user) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
+      return readUsers()
+        .filter((item) => item.role === 'admin' && item.agencyName)
+        .map(localAgencyRecord)
+        .sort((a, b) => a.agencyName.localeCompare(b.agencyName));
+    },
+    async setDriverAgency(agencyId) {
+      const user = currentLocalUser();
+      if (!user) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
+      if (user.role !== 'driver') throw makeError('Only bus driver accounts can choose a transportation agency.', 403, 'FORBIDDEN');
+      if (user.travelActive) {
+        throw makeError('Switch OFF TRAVEL before changing your transportation agency.', 409, 'TRAVEL_ACTIVE');
+      }
+      const id = String(agencyId || '').trim();
+      if (!id) throw makeError('Select a transportation agency.', 400, 'INVALID_AGENCY');
+      const users = readUsers();
+      const stored = users.find((item) => item.id === user.id);
+      if (!stored) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
+      const agency = users.find((item) => item.id === id && item.role === 'admin' && item.agencyName);
+      if (!agency) {
+        throw makeError('That transportation agency is not available. Choose another agency.', 404, 'AGENCY_NOT_FOUND');
+      }
+      const sameAgency = stored.agencyId === agency.id;
+      const status = normalizeAgencyApprovalStatus(stored.agencyApprovalStatus);
+      if (!(sameAgency && (status === 'approved' || status === 'pending'))) {
+        stored.agencyApprovalStatus = 'pending';
+        stored.agencyRequestedAt = Date.now();
+        stored.agencyReviewedAt = null;
+      }
+      stored.agencyId = agency.id;
+      stored.agencyName = agency.agencyName;
+      stored.agencyLogo = agency.agencyLogo || null;
+      stored.updatedAt = Date.now();
+      writeUsers(users);
+      notifyLocal();
+      return publicUser(stored);
+    },
+    async getAgencyDrivers() {
+      const user = currentLocalUser();
+      if (!user) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
+      if (user.role !== 'admin') throw makeError('Only administrator accounts can review drivers.', 403, 'FORBIDDEN');
+      return readUsers()
+        .filter((item) => item.role === 'driver' && item.agencyId === user.id)
+        .map(localDriverApplication)
+        .sort((a, b) => {
+          const aPending = a.agencyApprovalStatus === 'pending' ? 0 : 1;
+          const bPending = b.agencyApprovalStatus === 'pending' ? 0 : 1;
+          if (aPending !== bPending) return aPending - bPending;
+          return (b.agencyRequestedAt || 0) - (a.agencyRequestedAt || 0);
+        });
+    },
+    async reviewDriverAgency(driverId, decision) {
+      const user = currentLocalUser();
+      if (!user) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
+      if (user.role !== 'admin') throw makeError('Only administrator accounts can review drivers.', 403, 'FORBIDDEN');
+      const id = String(driverId || '').trim();
+      if (!id) throw makeError('Choose a driver request to review.', 400, 'INVALID_DRIVER');
+      if (decision !== 'approved' && decision !== 'rejected') {
+        throw makeError('Choose whether to approve or reject this driver.', 400, 'INVALID_DECISION');
+      }
+      const users = readUsers();
+      const admin = users.find((item) => item.id === user.id);
+      if (!admin || admin.role !== 'admin') throw makeError('Only administrator accounts can review drivers.', 403, 'FORBIDDEN');
+      if (!admin.agencyName) {
+        throw makeError('Save your transportation agency name before reviewing driver requests.', 409, 'AGENCY_PROFILE_REQUIRED');
+      }
+      const driver = users.find((item) => item.id === id && item.role === 'driver' && item.agencyId === admin.id);
+      if (!driver) throw makeError('Driver request not found for your agency.', 404, 'DRIVER_NOT_FOUND');
+      const now = Date.now();
+      driver.agencyApprovalStatus = decision;
+      driver.agencyReviewedAt = now;
+      driver.updatedAt = now;
+      let endedTravel = false;
+      if (decision !== 'approved' && driver.travelActive) {
+        driver.travelActive = false;
+        const buses = localBusesFresh();
+        if (buses[driver.id]) {
+          buses[driver.id].active = false;
+          buses[driver.id].updatedAt = now;
+        }
+        writeUsers(users);
+        saveLocalBuses(buses);
+        endedTravel = true;
+      } else {
+        writeUsers(users);
+      }
+      notifyLocal();
+      return localDriverApplication(driver);
     },
     async setTravel(active, location) {
       const user = currentLocalUser();
@@ -1735,6 +2272,7 @@
         if (!stored.busPlateNumber) {
           throw makeError('Set your bus plate number before starting travel.', 409, 'PLATE_REQUIRED');
         }
+        assertLocalDriverApprovedForTravel(users, stored);
         const fix = cleanLocation(location);
         if (!fix) throw makeError('A valid GPS location is required to start travel.', 400, 'INVALID_LOCATION');
         stored.travelActive = true;
@@ -1768,9 +2306,21 @@
       if (user.role !== 'driver') throw makeError('Only bus driver accounts can do this.', 403, 'FORBIDDEN');
       if (!user.travelActive) throw makeError('Start travel before sharing your location.', 409, 'NOT_TRAVELING');
       const fix = cleanLocation(location);
+      const users = readUsers();
+      const stored = users.find((item) => item.id === user.id);
       const buses = localBusesFresh();
       const bus = buses[user.id];
-      if (!bus || !bus.active) throw makeError('Start travel before sharing your location.', 409, 'NOT_TRAVELING');
+      if (!stored || !bus || !bus.active) throw makeError('Start travel before sharing your location.', 409, 'NOT_TRAVELING');
+      try {
+        assertLocalDriverApprovedForTravel(users, stored);
+      } catch (error) {
+        stored.travelActive = false;
+        bus.active = false;
+        bus.updatedAt = Date.now();
+        writeUsers(users);
+        saveLocalBuses(buses);
+        throw error;
+      }
       bus.lat = fix.lat;
       bus.lng = fix.lng;
       bus.accuracy = fix.accuracy;
@@ -1869,6 +2419,10 @@
     setBusPlate: (...args) => active().setBusPlate(...args),
     setName: (...args) => active().setName(...args),
     setAgencyProfile: (...args) => active().setAgencyProfile(...args),
+    getAgencies: (...args) => active().getAgencies(...args),
+    setDriverAgency: (...args) => active().setDriverAgency(...args),
+    getAgencyDrivers: (...args) => active().getAgencyDrivers(...args),
+    reviewDriverAgency: (...args) => active().reviewDriverAgency(...args),
     setTravel: (...args) => active().setTravel(...args),
     sendLocation: (...args) => active().sendLocation(...args),
     getBuses: (...args) => active().getBuses(...args),

@@ -205,6 +205,10 @@ function verifyPassword(password, user) {
   }
 }
 
+function normalizeAgencyApprovalStatus(value) {
+  return value === 'pending' || value === 'approved' || value === 'rejected' ? value : 'none';
+}
+
 function publicUser(user) {
   return {
     id: user.id,
@@ -213,9 +217,60 @@ function publicUser(user) {
     role: user.role,
     busPlateNumber: user.busPlateNumber || null,
     travelActive: Boolean(user.travelActive),
+    agencyId: user.role === 'driver' ? (user.agencyId || null) : null,
     agencyName: user.agencyName || null,
-    agencyLogo: user.agencyLogo || null
+    agencyLogo: user.agencyLogo || null,
+    agencyApprovalStatus: user.role === 'driver' ? normalizeAgencyApprovalStatus(user.agencyApprovalStatus) : 'none',
+    agencyRequestedAt: user.role === 'driver' && Number.isFinite(Number(user.agencyRequestedAt)) && Number(user.agencyRequestedAt) > 0 ? Number(user.agencyRequestedAt) : null,
+    agencyReviewedAt: user.role === 'driver' && Number.isFinite(Number(user.agencyReviewedAt)) && Number(user.agencyReviewedAt) > 0 ? Number(user.agencyReviewedAt) : null
   };
+}
+
+function publicAgency(admin) {
+  return {
+    id: admin.id,
+    agencyName: admin.agencyName,
+    agencyLogo: admin.agencyLogo || null
+  };
+}
+
+function publicDriverApplication(driver) {
+  return {
+    id: driver.id,
+    name: driver.name,
+    email: driver.email,
+    busPlateNumber: driver.busPlateNumber || null,
+    travelActive: Boolean(driver.travelActive),
+    agencyId: driver.agencyId || null,
+    agencyName: driver.agencyName || null,
+    agencyApprovalStatus: normalizeAgencyApprovalStatus(driver.agencyApprovalStatus),
+    agencyRequestedAt: Number.isFinite(Number(driver.agencyRequestedAt)) && Number(driver.agencyRequestedAt) > 0 ? Number(driver.agencyRequestedAt) : null,
+    agencyReviewedAt: Number.isFinite(Number(driver.agencyReviewedAt)) && Number(driver.agencyReviewedAt) > 0 ? Number(driver.agencyReviewedAt) : null,
+    updatedAt: Number(driver.updatedAt) || Number(driver.createdAt) || 0
+  };
+}
+
+function linkedAgencyForDriver(driver) {
+  if (!driver || driver.role !== 'driver' || !driver.agencyId) return null;
+  return db.users.find((item) => item.id === driver.agencyId && item.role === 'admin' && item.agencyName) || null;
+}
+
+function assertDriverApprovedForTravel(driver) {
+  if (!driver || !driver.agencyId || normalizeAgencyApprovalStatus(driver.agencyApprovalStatus) === 'none') {
+    throw new HttpError(409, 'Select a transportation agency and wait for approval before switching ON TRAVEL.', 'AGENCY_REQUIRED');
+  }
+  const agency = linkedAgencyForDriver(driver);
+  if (!agency) {
+    throw new HttpError(409, 'Your selected transportation agency is no longer available. Choose another agency and wait for approval.', 'AGENCY_UNAVAILABLE');
+  }
+  const status = normalizeAgencyApprovalStatus(driver.agencyApprovalStatus);
+  if (status === 'pending') {
+    throw new HttpError(409, `${agency.agencyName} has not approved your driver request yet. ON TRAVEL stays locked until your agency approves you.`, 'AGENCY_PENDING');
+  }
+  if (status === 'rejected') {
+    throw new HttpError(409, `${agency.agencyName} rejected your driver request. Choose another agency or request approval again.`, 'AGENCY_REJECTED');
+  }
+  return agency;
 }
 
 function parseCookies(req) {
@@ -467,8 +522,12 @@ async function handleApi(req, res, pathname) {
       salt,
       busPlateNumber: null,
       travelActive: false,
+      agencyId: null,
       agencyName: null,
       agencyLogo: null,
+      agencyApprovalStatus: 'none',
+      agencyRequestedAt: null,
+      agencyReviewedAt: null,
       createdAt: Date.now()
     };
     db.users.push(user);
@@ -541,8 +600,106 @@ async function handleApi(req, res, pathname) {
     user.agencyName = agencyName;
     user.agencyLogo = agencyLogo;
     user.updatedAt = Date.now();
+    // Keep the agency snapshot on linked drivers in sync with the admin profile.
+    db.users.forEach((item) => {
+      if (item.role === 'driver' && item.agencyId === user.id) {
+        item.agencyName = agencyName;
+        item.agencyLogo = agencyLogo;
+      }
+    });
     saveDb();
     return sendJson(res, 200, { user: publicUser(user) });
+  }
+
+  if (method === 'GET' && pathname === '/api/agencies') {
+    requireUser(req);
+    const agencies = db.users
+      .filter((item) => item.role === 'admin' && item.agencyName)
+      .map(publicAgency)
+      .sort((a, b) => a.agencyName.localeCompare(b.agencyName));
+    return sendJson(res, 200, { agencies });
+  }
+
+  if (method === 'POST' && pathname === '/api/driver/agency') {
+    const user = requireDriver(req);
+    const body = await readJsonBody(req);
+    const agencyId = String(body.agencyId || '').trim();
+    if (!agencyId) {
+      throw new HttpError(400, 'Select a transportation agency.', 'INVALID_AGENCY');
+    }
+    if (user.travelActive) {
+      throw new HttpError(409, 'Switch OFF TRAVEL before changing your transportation agency.', 'TRAVEL_ACTIVE');
+    }
+    const agency = db.users.find((item) => item.id === agencyId && item.role === 'admin' && item.agencyName);
+    if (!agency) {
+      throw new HttpError(404, 'That transportation agency is not available. Choose another agency.', 'AGENCY_NOT_FOUND');
+    }
+    const sameAgency = user.agencyId === agency.id;
+    const status = normalizeAgencyApprovalStatus(user.agencyApprovalStatus);
+    if (!(sameAgency && (status === 'approved' || status === 'pending'))) {
+      user.agencyApprovalStatus = 'pending';
+      user.agencyRequestedAt = Date.now();
+      user.agencyReviewedAt = null;
+    }
+    user.agencyId = agency.id;
+    user.agencyName = agency.agencyName;
+    user.agencyLogo = agency.agencyLogo || null;
+    user.updatedAt = Date.now();
+    saveDb();
+    return sendJson(res, 200, { user: publicUser(user) });
+  }
+
+  if (method === 'GET' && pathname === '/api/admin/drivers') {
+    const admin = requireAdmin(req);
+    const drivers = db.users
+      .filter((item) => item.role === 'driver' && item.agencyId === admin.id)
+      .map(publicDriverApplication)
+      .sort((a, b) => {
+        const aPending = a.agencyApprovalStatus === 'pending' ? 0 : 1;
+        const bPending = b.agencyApprovalStatus === 'pending' ? 0 : 1;
+        if (aPending !== bPending) return aPending - bPending;
+        return (b.agencyRequestedAt || 0) - (a.agencyRequestedAt || 0);
+      });
+    return sendJson(res, 200, {
+      drivers,
+      pendingCount: drivers.filter((item) => item.agencyApprovalStatus === 'pending').length
+    });
+  }
+
+  if (method === 'POST' && pathname === '/api/admin/drivers/approval') {
+    const admin = requireAdmin(req);
+    const body = await readJsonBody(req);
+    const driverId = String(body.driverId || '').trim();
+    const decision = body.decision;
+    if (!driverId) {
+      throw new HttpError(400, 'Choose a driver request to review.', 'INVALID_DRIVER');
+    }
+    if (decision !== 'approved' && decision !== 'rejected') {
+      throw new HttpError(400, 'Choose whether to approve or reject this driver.', 'INVALID_DECISION');
+    }
+    if (!admin.agencyName) {
+      throw new HttpError(409, 'Save your transportation agency name before reviewing driver requests.', 'AGENCY_PROFILE_REQUIRED');
+    }
+    const driver = db.users.find((item) => item.id === driverId && item.role === 'driver' && item.agencyId === admin.id);
+    if (!driver) {
+      throw new HttpError(404, 'Driver request not found for your agency.', 'DRIVER_NOT_FOUND');
+    }
+    driver.agencyApprovalStatus = decision;
+    driver.agencyReviewedAt = Date.now();
+    driver.updatedAt = Date.now();
+    let endedTravel = false;
+    if (decision !== 'approved' && driver.travelActive) {
+      driver.travelActive = false;
+      const bus = db.buses[driver.id];
+      if (bus) {
+        bus.active = false;
+        bus.updatedAt = Date.now();
+      }
+      endedTravel = true;
+    }
+    saveDb();
+    if (endedTravel) broadcastBuses();
+    return sendJson(res, 200, { driver: publicDriverApplication(driver) });
   }
 
   if (method === 'GET' && pathname === '/api/buses') {
@@ -577,6 +734,7 @@ async function handleApi(req, res, pathname) {
       if (!user.busPlateNumber) {
         throw new HttpError(409, 'Set your bus plate number before starting travel.', 'PLATE_REQUIRED');
       }
+      assertDriverApprovedForTravel(user);
       const fix = cleanLocation(body);
       if (!fix) {
         throw new HttpError(400, 'A valid GPS location is required to start travel.', 'INVALID_LOCATION');
@@ -614,6 +772,16 @@ async function handleApi(req, res, pathname) {
     const bus = db.buses[user.id];
     if (!user.travelActive || !bus || !bus.active) {
       throw new HttpError(409, 'Start travel before sharing your location.', 'NOT_TRAVELING');
+    }
+    try {
+      assertDriverApprovedForTravel(user);
+    } catch (error) {
+      user.travelActive = false;
+      bus.active = false;
+      bus.updatedAt = Date.now();
+      saveDb();
+      broadcastBuses();
+      throw error;
     }
     const fix = cleanLocation(body);
     bus.lat = fix.lat;

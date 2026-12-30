@@ -2,28 +2,119 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
     // User profile documents: a signed-in user can only read/write their own.
     match /users/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Transportation agencies created by administrator accounts. Signed-in
+    // drivers may browse the directory to choose an agency.
+    match /agencies/{agencyId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn()
+        && request.auth.uid == agencyId
+        && isAdmin()
+        && request.resource.data.agencyName is string
+        && request.resource.data.agencyName.size() >= 2
+        && request.resource.data.agencyName.size() <= 100;
+      allow delete: if false;
+    }
+
+    // Driver agency applications. Drivers create/update their own request and
+    // can never mark themselves approved; only the matching agency admin can
+    // approve or reject the request.
+    match /agencyDrivers/{driverUid} {
+      allow get: if signedIn() && (
+        request.auth.uid == driverUid
+        || (isAdmin() && resource != null && resource.data.agencyId == request.auth.uid)
+      );
+      allow list: if signedIn() && isAdmin() && resource.data.agencyId == request.auth.uid;
+      allow create: if signedIn()
+        && request.auth.uid == driverUid
+        && request.resource.data.driverId == driverUid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.agencyId is string
+        && request.resource.data.agencyId.size() > 0
+        && exists(/databases/$(database)/documents/agencies/$(request.resource.data.agencyId))
+        && request.resource.data.keys().hasOnly([
+          'driverId', 'agencyId', 'agencyName', 'agencyLogo', 'driverName', 'email',
+          'plateNumber', 'travelActive', 'status', 'requestedAt', 'reviewedAt', 'updatedAt'
+        ]);
+      allow update: if signedIn() && (
+        (
+          request.auth.uid == driverUid
+          && request.resource.data.driverId == driverUid
+          && request.resource.data.agencyId is string
+          && request.resource.data.agencyId.size() > 0
+          && exists(/databases/$(database)/documents/agencies/$(request.resource.data.agencyId))
+          && (
+            (
+              request.resource.data.agencyId == resource.data.agencyId
+              && request.resource.data.status == resource.data.status
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'driverName', 'email', 'plateNumber', 'travelActive', 'agencyName', 'agencyLogo', 'updatedAt'
+              ])
+            )
+            || (
+              request.resource.data.status == 'pending'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'driverName', 'email', 'plateNumber', 'travelActive', 'agencyId', 'agencyName', 'agencyLogo',
+                'status', 'requestedAt', 'reviewedAt', 'updatedAt'
+              ])
+            )
+          )
+        )
+        || (
+          isAdmin()
+          && resource.data.agencyId == request.auth.uid
+          && request.resource.data.driverId == resource.data.driverId
+          && request.resource.data.agencyId == resource.data.agencyId
+          && (
+            (
+              request.resource.data.status in ['approved', 'rejected']
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'status', 'travelActive', 'reviewedAt', 'updatedAt'
+              ])
+            )
+            || (
+              request.resource.data.status == resource.data.status
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'agencyName', 'agencyLogo', 'updatedAt'
+              ])
+            )
+          )
+        )
+      );
+      allow delete: if signedIn() && request.auth.uid == driverUid;
     }
 
     // Bus plate reservations: drivers claim a plate atomically; only the owner
     // can update or release their own plate document.
     match /plates/{plate} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null
+      allow read: if signedIn();
+      allow create: if signedIn()
         && request.resource.data.uid == request.auth.uid;
-      allow update: if request.auth != null
+      allow update: if signedIn()
         && resource.data.uid == request.auth.uid
         && request.resource.data.uid == request.auth.uid;
-      allow delete: if request.auth != null
+      allow delete: if signedIn()
         && resource.data.uid == request.auth.uid;
     }
 
     // Public driver directory used by passengers for ON/OFF TRAVEL status.
     match /drivers/{uid} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null && request.auth.uid == uid;
+      allow read: if signedIn();
+      allow write: if signedIn() && request.auth.uid == uid;
     }
   }
 }

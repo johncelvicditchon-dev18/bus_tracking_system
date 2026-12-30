@@ -52,14 +52,14 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="assets/vendor/maplibre/maplibre-gl.css">
-  <link rel="stylesheet" href="assets/css/styles.css?v=37">
+  <link rel="stylesheet" href="assets/css/styles.css?v=38">
   <script src="assets/vendor/leaflet/leaflet.js" defer></script>
   <script src="assets/vendor/maplibre/maplibre-gl.js" defer></script>
   <script src="assets/vendor/maplibre/leaflet-maplibre-gl.js" defer></script>
   <script src="assets/js/firebase-config.js" defer></script>
-  <script src="assets/js/backend.js?v=37" defer></script>
-  <script src="assets/js/app.js?v=37" defer></script>
-  <script src="assets/js/tracking.js?v=37" defer></script>
+  <script src="assets/js/backend.js?v=38" defer></script>
+  <script src="assets/js/app.js?v=38" defer></script>
+  <script src="assets/js/tracking.js?v=38" defer></script>
   <script src="assets/js/pwa.js" defer></script>
 </head>
 <body data-role="guest">
@@ -583,6 +583,40 @@
                 <span id="driver-email" class="driver-hero-email">driver@gmail.com</span>
               </div>
             </div>
+          </div>
+
+          <div class="driver-card driver-card--agency" id="driver-agency-card" data-state="none">
+            <div class="driver-card-head">
+              <span class="driver-card-icon driver-card-icon--agency" aria-hidden="true">
+                <svg class="icon"><use href="#i-shield"></use></svg>
+              </span>
+              <div class="driver-card-head-copy">
+                <h3>Transportation agency</h3>
+                <p>Select your agency and get approved before ON TRAVEL.</p>
+              </div>
+              <span id="agency-approval-badge" class="agency-status-badge" data-state="none">Not selected</span>
+            </div>
+
+            <form id="agency-form" class="profile-form agency-form" novalidate>
+              <label class="profile-field-label" for="agency-select">Agency</label>
+              <div class="agency-row">
+                <div class="agency-select-shell">
+                  <span class="agency-select-logo" id="agency-select-logo" hidden>
+                    <img id="agency-select-logo-img" alt="">
+                  </span>
+                  <svg class="icon agency-select-icon" id="agency-select-icon" aria-hidden="true"><use href="#i-bus"></use></svg>
+                  <select id="agency-select" name="agency" aria-describedby="agency-hint agency-error" disabled>
+                    <option value="">Loading agencies…</option>
+                  </select>
+                </div>
+                <button type="submit" id="agency-save" class="btn btn--secondary" disabled>
+                  <span class="spinner" aria-hidden="true"></span>
+                  <span id="agency-save-label">Request approval</span>
+                </button>
+              </div>
+              <p id="agency-hint" class="agency-hint">Choose the transportation agency that will approve your driver account.</p>
+              <p id="agency-error" class="inline-error" role="alert" hidden></p>
+            </form>
           </div>
 
           <div class="driver-card driver-card--travel">

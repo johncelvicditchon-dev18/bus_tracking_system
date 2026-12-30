@@ -4237,6 +4237,233 @@ body[data-role="driver"] .role-dot {
   line-height: 1.4;
 }
 
+/* Driver agency selection + approval gate */
+.driver-card--agency {
+  position: relative;
+}
+
+.driver-card--agency::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  border-radius: 18px 0 0 18px;
+  background: #cbd5e1;
+  transition: background 0.2s ease;
+}
+
+.driver-card--agency[data-state="approved"]::before {
+  background: #10b981;
+}
+
+.driver-card--agency[data-state="pending"]::before {
+  background: #f59e0b;
+}
+
+.driver-card--agency[data-state="rejected"]::before,
+.driver-card--agency[data-state="unavailable"]::before {
+  background: #ef4444;
+}
+
+.driver-card-icon--agency {
+  background: linear-gradient(160deg, #f5f3ff 0%, #e9e4ff 100%);
+  border-color: #ddd3ff;
+  color: #6d4bd8;
+}
+
+.agency-status-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 130px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  color: #64748b;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.25;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agency-status-badge::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.agency-status-badge[data-state="pending"] {
+  background: #fff8e6;
+  border-color: #fde7b0;
+  color: #a16207;
+}
+
+.agency-status-badge[data-state="approved"] {
+  background: #ecfdf5;
+  border-color: #b7ecd7;
+  color: #047857;
+}
+
+.agency-status-badge[data-state="rejected"],
+.agency-status-badge[data-state="unavailable"] {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.agency-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.agency-select-shell {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 8px 0 10px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1.5px solid #dbe3ee;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.agency-select-shell:focus-within {
+  background: #ffffff;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-ring);
+}
+
+.driver-card--agency.has-error .agency-select-shell {
+  border-color: #f0a3a8;
+  background: #fffafa;
+}
+
+.agency-select-shell > .icon,
+.agency-select-icon {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: #7c8ba1;
+  stroke-width: 1.9;
+}
+
+.agency-select-logo {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+}
+
+.agency-select-logo[hidden],
+.agency-select-logo img[hidden] {
+  display: none;
+}
+
+.agency-select-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.agency-select-shell select {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 2px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  text-overflow: ellipsis;
+}
+
+.agency-select-shell::after {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: -3px 4px 0 0;
+  border-right: 1.8px solid #7c8ba1;
+  border-bottom: 1.8px solid #7c8ba1;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.agency-select-shell select:disabled {
+  color: #7a8799;
+  cursor: not-allowed;
+}
+
+.agency-form .btn {
+  height: 44px;
+  padding: 0 13px;
+  font-size: 12px;
+}
+
+.agency-form .btn .spinner {
+  width: 14px;
+  height: 14px;
+  border-color: rgba(29, 78, 216, 0.25);
+  border-top-color: var(--accent-strong);
+}
+
+.agency-hint {
+  margin: 7px 1px 0;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.driver-card--agency[data-state="pending"] .agency-hint {
+  color: #92400e;
+}
+
+.driver-card--agency[data-state="approved"] .agency-hint {
+  color: #047857;
+}
+
+.driver-card--agency[data-state="rejected"] .agency-hint,
+.driver-card--agency[data-state="unavailable"] .agency-hint {
+  color: #b91c1c;
+}
+
+@media (max-width: 360px) {
+  .agency-row {
+    flex-direction: column;
+  }
+
+  .agency-form .btn {
+    width: 100%;
+  }
+}
+
 .profile-form {
   min-width: 0;
 }

@@ -60,6 +60,17 @@
     busesEmptyRefresh: $('#buses-empty-refresh'),
     driverName: $('#driver-name'),
     driverEmail: $('#driver-email'),
+    agencyCard: $('#driver-agency-card'),
+    agencyForm: $('#agency-form'),
+    agencySelect: $('#agency-select'),
+    agencySelectLogo: $('#agency-select-logo'),
+    agencySelectLogoImg: $('#agency-select-logo-img'),
+    agencySelectIcon: $('#agency-select-icon'),
+    agencySave: $('#agency-save'),
+    agencySaveLabel: $('#agency-save-label'),
+    agencyBadge: $('#agency-approval-badge'),
+    agencyHint: $('#agency-hint'),
+    agencyError: $('#agency-error'),
     nameForm: $('#name-form'),
     nameCard: $('#name-form'),
     nameInput: $('#name-input'),
@@ -110,6 +121,7 @@
     busUnsubscribe: null,
     driverUnsubscribe: null,
     pollTimer: null,
+    agencyTimer: null,
     clockTimer: null,
     refreshing: false,
     refreshFailed: false,
@@ -117,7 +129,16 @@
     nameSaving: false,
     plateSaving: false,
     nameStatusTimer: null,
-    plateStatusTimer: null
+    plateStatusTimer: null,
+    agencies: [],
+    agenciesLoaded: false,
+    agenciesLoading: false,
+    agenciesFetchedAt: 0,
+    agenciesError: '',
+    agencyDraftId: '',
+    agencySaving: false,
+    agencyOptionsKey: '',
+    driverStatusFetchedAt: 0
   };
 
   const travel = {
@@ -219,6 +240,59 @@
 
   function isPassenger() {
     return Boolean(state.user && state.user.role === 'passenger');
+  }
+
+  function normalizeAgencyStatus(value) {
+    return value === 'pending' || value === 'approved' || value === 'rejected' ? value : 'none';
+  }
+
+  function isAgencyApproved(user) {
+    return Boolean(
+      user &&
+      user.agencyId &&
+      user.agencyName &&
+      normalizeAgencyStatus(user.agencyApprovalStatus) === 'approved'
+    );
+  }
+
+  function agencyGate(user) {
+    if (!user || !user.agencyId) {
+      return {
+        code: 'none',
+        text: 'Select a transportation agency and wait for approval before switching ON TRAVEL.',
+        hint: 'Select an agency and get approved first'
+      };
+    }
+    if (!user.agencyName) {
+      return {
+        code: 'unavailable',
+        text: 'Your selected transportation agency is no longer available. Choose another agency and wait for approval.',
+        hint: 'Choose an available agency'
+      };
+    }
+    const status = normalizeAgencyStatus(user.agencyApprovalStatus);
+    if (status === 'pending') {
+      return {
+        code: 'pending',
+        text: `Waiting for ${user.agencyName} to approve your driver request. ON TRAVEL stays locked until approved.`,
+        hint: 'Waiting for agency approval'
+      };
+    }
+    if (status === 'rejected') {
+      return {
+        code: 'rejected',
+        text: `${user.agencyName} rejected your driver request. Choose another agency or request approval again.`,
+        hint: 'Agency approval required'
+      };
+    }
+    if (status !== 'approved') {
+      return {
+        code: 'none',
+        text: `Request approval from ${user.agencyName} to unlock ON TRAVEL.`,
+        hint: 'Request agency approval first'
+      };
+    }
+    return { code: 'approved', text: '', hint: '' };
   }
 
   function busHasPosition(bus) {
@@ -370,6 +444,11 @@
     }
 
     if (!state.user) {
+      state.agencyDraftId = '';
+      state.agencies = [];
+      state.agenciesLoaded = false;
+      state.agenciesFetchedAt = 0;
+      state.agencyOptionsKey = '';
       if (previous) {
         stopTravelSession();
         stopLiveUpdates();
@@ -382,6 +461,16 @@
       return;
     }
 
+    if (!sameUser) {
+      state.agencyDraftId = state.user.agencyId || '';
+      state.agenciesLoaded = false;
+      state.agenciesFetchedAt = 0;
+      state.agencyOptionsKey = '';
+      state.driverStatusFetchedAt = 0;
+    } else if (previous && state.agencyDraftId === (previous.agencyId || '')) {
+      state.agencyDraftId = state.user.agencyId || '';
+    }
+
     els.accountName.textContent = state.user.name || state.user.email;
     els.accountRoleLabel.textContent = roleLabel(state.user.role);
     els.accountChip.title = isDriver() ? 'Open driver dashboard' : 'Open live buses';
@@ -392,6 +481,10 @@
 
     updateBadge();
     renderRoleViews();
+    if (isDriver()) {
+      loadAgencies();
+      refreshDriverAgencyState();
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -477,6 +570,10 @@
     } finally {
       state.refreshing = false;
       if (els.busesRefresh) els.busesRefresh.classList.remove('is-spinning');
+      if (isDriver()) {
+        loadAgencies();
+        refreshDriverAgencyState();
+      }
     }
   }
 
@@ -508,6 +605,14 @@
       if (!document.hidden && state.user) refreshBuses();
     }, interval);
 
+    if (isDriver() && state.agencyTimer === null) {
+      state.agencyTimer = window.setInterval(() => {
+        if (document.hidden || !state.user || !isDriver()) return;
+        loadAgencies();
+        refreshDriverAgencyState({ silent: true });
+      }, 5000);
+    }
+
     if (state.clockTimer === null) {
       state.clockTimer = window.setInterval(() => {
         if (!document.hidden) tickClocks();
@@ -535,6 +640,10 @@
     if (state.pollTimer !== null) {
       window.clearInterval(state.pollTimer);
       state.pollTimer = null;
+    }
+    if (state.agencyTimer !== null) {
+      window.clearInterval(state.agencyTimer);
+      state.agencyTimer = null;
     }
     state.liveStarted = false;
   }
@@ -1592,6 +1701,12 @@
       showToast('Save your bus plate number before switching ON TRAVEL.', 'error');
       return;
     }
+    if (!isAgencyApproved(state.user)) {
+      const gate = agencyGate(state.user);
+      showToast(gate.text || 'Select a transportation agency and wait for approval before switching ON TRAVEL.', 'error');
+      renderDriverView();
+      return;
+    }
     if (!ensureGeolocation()) return;
 
     travel.starting = true;
@@ -1667,6 +1782,19 @@
 
   function resumeTravel() {
     if (!isDriver() || travel.active || travel.starting) return;
+    if (!isAgencyApproved(state.user)) {
+      // Approval was revoked or removed before this dashboard opened: make
+      // sure the account is not left flagged as travelling.
+      if (state.user) state.user.travelActive = false;
+      try {
+        const pending = Backend.setTravel(false);
+        if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+      } catch (error) {
+        // The backend also blocks location updates without approval.
+      }
+      renderDriverView();
+      return;
+    }
     travel.active = true;
     travel.error = '';
     renderDriverView();
@@ -1769,6 +1897,296 @@
     els.plateSave.setAttribute('aria-busy', state.plateSaving ? 'true' : 'false');
   }
 
+  function setAgencyError(message) {
+    if (!els.agencyError) return;
+    const hasError = Boolean(message);
+    els.agencyError.textContent = message || '';
+    els.agencyError.hidden = !hasError;
+    if (els.agencyCard) els.agencyCard.classList.toggle('has-error', hasError);
+    if (els.agencySelect) els.agencySelect.setAttribute('aria-invalid', hasError ? 'true' : 'false');
+  }
+
+  function hideAgencyError() {
+    setAgencyError('');
+  }
+
+  function renderAgencyCard() {
+    if (!els.agencyCard || !els.agencyForm || !isDriver()) return;
+    const user = state.user;
+    const draft = state.agencyDraftId || (user.agencyId || '');
+    const list = state.agencies.slice();
+    const loading = state.agenciesLoading && !state.agenciesLoaded;
+    const locked = Boolean(travel.active || travel.starting || travel.ending);
+    const status = user.agencyId ? normalizeAgencyStatus(user.agencyApprovalStatus) : 'none';
+    const missingFromDirectory = Boolean(
+      user.agencyId &&
+      state.agenciesLoaded &&
+      !list.some((agency) => agency.id === user.agencyId)
+    );
+
+    let badgeState = 'none';
+    let badgeText = 'Not selected';
+    if (user.agencyId) {
+      if (!user.agencyName || missingFromDirectory) {
+        badgeState = 'unavailable';
+        badgeText = 'Unavailable';
+      } else if (status === 'approved') {
+        badgeState = 'approved';
+        badgeText = 'Approved';
+      } else if (status === 'pending') {
+        badgeState = 'pending';
+        badgeText = 'Pending approval';
+      } else if (status === 'rejected') {
+        badgeState = 'rejected';
+        badgeText = 'Rejected';
+      } else {
+        badgeState = 'pending';
+        badgeText = 'Approval needed';
+      }
+    }
+    if (els.agencyBadge) {
+      els.agencyBadge.dataset.state = badgeState;
+      els.agencyBadge.textContent = badgeText;
+    }
+    els.agencyCard.dataset.state = badgeState;
+
+    let hint = '';
+    if (state.agenciesError && !state.agenciesLoaded) {
+      hint = state.agenciesError;
+    } else if (!state.agenciesLoaded && loading) {
+      hint = 'Loading registered transportation agencies…';
+    } else if (user.agencyId && missingFromDirectory) {
+      hint = 'Your selected transportation agency is no longer available. Choose another agency and wait for approval.';
+    } else if (status === 'approved' && isAgencyApproved(user)) {
+      hint = draft && draft !== user.agencyId
+        ? `Approved by ${user.agencyName}. Choosing another agency requires a new approval.`
+        : `Approved by ${user.agencyName}. You can switch ON TRAVEL.`;
+    } else if (user.agencyId && user.agencyName) {
+      hint = agencyGate(user).text;
+    } else if (state.agenciesLoaded && !list.length) {
+      hint = 'No transportation agencies are registered yet. Ask an administrator to set up an agency profile.';
+    } else {
+      hint = 'Choose the transportation agency that will approve your driver account.';
+    }
+    if (els.agencyHint) els.agencyHint.textContent = hint;
+
+    if (els.agencySelect) {
+      const placeholderText = loading
+        ? 'Loading agencies…'
+        : (state.agenciesError && !state.agenciesLoaded
+          ? 'Could not load agencies — retry'
+          : (list.length ? 'Select a transportation agency' : 'No agencies available yet'));
+      const missingDraft = Boolean(
+        state.agenciesLoaded &&
+        draft &&
+        !list.some((agency) => agency.id === draft)
+      );
+      const missingText = missingDraft ? `${user.agencyName || 'Selected agency'} (unavailable)` : '';
+      const optionKey = `${placeholderText}|${list.map((agency) => `${agency.id}:${agency.agencyName}`).join(',')}|${missingDraft ? `${draft}:${missingText}` : ''}`;
+      if (state.agencyOptionsKey !== optionKey) {
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = placeholderText;
+        const options = [placeholder];
+        list.forEach((agency) => {
+          const option = document.createElement('option');
+          option.value = agency.id;
+          option.textContent = agency.agencyName;
+          options.push(option);
+        });
+        if (missingDraft) {
+          const missingOption = document.createElement('option');
+          missingOption.value = draft;
+          missingOption.textContent = missingText;
+          options.push(missingOption);
+        }
+        els.agencySelect.replaceChildren(...options);
+        state.agencyOptionsKey = optionKey;
+      }
+      if (els.agencySelect.value !== draft) els.agencySelect.value = draft;
+      const hasOptions = list.length > 0;
+      els.agencySelect.disabled = locked || state.agencySaving || loading || !hasOptions;
+      els.agencySelect.setAttribute('aria-busy', state.agenciesLoading ? 'true' : 'false');
+    }
+
+    const selectedAgency = list.find((agency) => agency.id === draft) ||
+      (draft && draft === user.agencyId && user.agencyLogo ? { agencyLogo: user.agencyLogo } : null);
+    const logo = selectedAgency && selectedAgency.agencyLogo ? selectedAgency.agencyLogo : '';
+    if (els.agencySelectLogoImg) {
+      if (logo) {
+        els.agencySelectLogoImg.src = logo;
+        els.agencySelectLogoImg.alt = '';
+        els.agencySelectLogoImg.hidden = false;
+      } else {
+        els.agencySelectLogoImg.removeAttribute('src');
+        els.agencySelectLogoImg.hidden = true;
+      }
+    }
+    if (els.agencySelectLogo) els.agencySelectLogo.hidden = !logo;
+    if (els.agencySelectIcon) els.agencySelectIcon.hidden = Boolean(logo);
+
+    const sameAsSaved = Boolean(draft && draft === (user.agencyId || ''));
+    const draftAvailable = list.some((agency) => agency.id === draft);
+    const approvedCurrent = sameAsSaved && isAgencyApproved(user);
+    const pendingCurrent = sameAsSaved && Boolean(user.agencyId) && status === 'pending';
+    const rejectedCurrent = sameAsSaved && Boolean(user.agencyId) && status === 'rejected';
+    const canRequest = Boolean(draft) && draftAvailable && !locked && !state.agencySaving && !approvedCurrent && !pendingCurrent;
+
+    if (els.agencySave) {
+      els.agencySave.disabled = !canRequest;
+      els.agencySave.classList.toggle('is-loading', state.agencySaving);
+      els.agencySave.setAttribute('aria-busy', state.agencySaving ? 'true' : 'false');
+      els.agencySave.title = approvedCurrent
+        ? 'Already approved by this agency'
+        : pendingCurrent
+          ? 'Waiting for agency approval'
+          : '';
+    }
+    if (els.agencySaveLabel) {
+      let label = 'Request approval';
+      if (state.agencySaving) label = 'Sending…';
+      else if (approvedCurrent) label = 'Approved';
+      else if (pendingCurrent) label = 'Pending';
+      else if (rejectedCurrent) label = 'Request again';
+      els.agencySaveLabel.textContent = label;
+    }
+  }
+
+  async function loadAgencies({ force = false } = {}) {
+    if (!isDriver() || !state.user || state.agenciesLoading) return;
+    if (!force && state.agenciesLoaded && Date.now() - state.agenciesFetchedAt < 15000) return;
+    state.agenciesLoading = true;
+    if (els.agencySelect && !state.agenciesLoaded) els.agencySelect.setAttribute('aria-busy', 'true');
+    try {
+      const list = await Backend.getAgencies();
+      if (!state.user || !isDriver()) return;
+      state.agencies = (Array.isArray(list) ? list : [])
+        .map((agency) => ({
+          id: String((agency && agency.id) || '').trim(),
+          agencyName: String((agency && agency.agencyName) || '').trim(),
+          agencyLogo: agency && typeof agency.agencyLogo === 'string' ? agency.agencyLogo : null
+        }))
+        .filter((agency) => agency.id && agency.agencyName);
+      state.agenciesLoaded = true;
+      state.agenciesFetchedAt = Date.now();
+      state.agenciesError = '';
+    } catch (error) {
+      state.agenciesError = (error && error.message) || 'Could not load transportation agencies. Check your connection and try again.';
+    } finally {
+      state.agenciesLoading = false;
+      if (state.user && isDriver()) renderAgencyCard();
+    }
+  }
+
+  async function refreshDriverAgencyState({ force = false, silent = false } = {}) {
+    if (!isDriver() || !state.user || typeof Backend.me !== 'function') return;
+    if (!force && Date.now() - state.driverStatusFetchedAt < 4000) return;
+    state.driverStatusFetchedAt = Date.now();
+    let fresh = null;
+    try {
+      fresh = await Backend.me();
+    } catch (error) {
+      return;
+    }
+    if (!state.user || !fresh || !isDriver()) return;
+    const previous = state.user;
+    const previousStatus = normalizeAgencyStatus(previous.agencyApprovalStatus);
+    const nextStatus = normalizeAgencyStatus(fresh.agencyApprovalStatus);
+    const changed = (previous.agencyId || null) !== (fresh.agencyId || null) ||
+      previous.agencyName !== fresh.agencyName ||
+      previous.agencyApprovalStatus !== fresh.agencyApprovalStatus ||
+      previous.agencyRequestedAt !== fresh.agencyRequestedAt ||
+      previous.agencyReviewedAt !== fresh.agencyReviewedAt;
+    if (!changed) return;
+    state.user = { ...previous, ...fresh };
+    if (state.agencyDraftId === (previous.agencyId || '') || !state.agencyDraftId) {
+      state.agencyDraftId = state.user.agencyId || '';
+    }
+    const approvedNow = isAgencyApproved(state.user);
+    if (travel.active && !approvedNow) {
+      const message = 'Your agency approval is no longer active, so ON TRAVEL has been stopped.';
+      travel.error = message;
+      handleTravelLost({ status: 409, message });
+      try {
+        await Backend.setTravel(false);
+      } catch (error) {
+        // The server has already ended travel or the next heartbeat will.
+      }
+      return;
+    }
+    renderRoleViews();
+    if ((previous.agencyId || '') !== (state.user.agencyId || '')) loadAgencies({ force: true });
+    if (!travel.active && nextStatus === 'approved' && approvedNow) travel.error = '';
+    if (!silent) {
+      if (previousStatus !== 'approved' && nextStatus === 'approved' && approvedNow) {
+        showToast(`${state.user.agencyName || 'Your transportation agency'} approved your driver account. You can switch ON TRAVEL.`, 'success');
+      } else if (previousStatus !== 'rejected' && nextStatus === 'rejected') {
+        showToast(`${state.user.agencyName || 'Your transportation agency'} rejected your driver request.`, 'error');
+      }
+    }
+  }
+
+  async function handleAgencySubmit(event) {
+    event.preventDefault();
+    if (!isDriver() || state.agencySaving) return;
+    const agencyId = els.agencySelect ? els.agencySelect.value : '';
+    if (!agencyId) {
+      setAgencyError('Select a transportation agency.');
+      if (els.agencySelect) els.agencySelect.focus();
+      return;
+    }
+    if (travel.active || travel.starting || travel.ending) {
+      setAgencyError('Switch OFF TRAVEL before changing your transportation agency.');
+      return;
+    }
+    const user = state.user;
+    const sameAgency = user.agencyId === agencyId;
+    const status = normalizeAgencyStatus(user.agencyApprovalStatus);
+    if (sameAgency && (status === 'approved' || status === 'pending')) return;
+    const chosen = state.agencies.find((agency) => agency.id === agencyId);
+    if (!chosen) {
+      setAgencyError('That transportation agency is not available. Choose another agency.');
+      return;
+    }
+    hideAgencyError();
+    state.agencySaving = true;
+    state.agencyDraftId = agencyId;
+    renderAgencyCard();
+    let failed = false;
+    try {
+      const updated = await Backend.setDriverAgency(agencyId);
+      if (!state.user) return;
+      state.user = updated || {
+        ...state.user,
+        agencyId: chosen.id,
+        agencyName: chosen.agencyName,
+        agencyLogo: chosen.agencyLogo || null,
+        agencyApprovalStatus: 'pending',
+        agencyRequestedAt: Date.now(),
+        agencyReviewedAt: null
+      };
+      state.agencyDraftId = state.user.agencyId || agencyId;
+      travel.error = '';
+      const nextStatus = normalizeAgencyStatus(state.user.agencyApprovalStatus);
+      if (nextStatus === 'pending') {
+        showToast(`Approval requested from ${state.user.agencyName || chosen.agencyName}. ON TRAVEL unlocks once your agency approves you.`, 'success');
+      } else if (nextStatus === 'approved') {
+        showToast(`Approved by ${state.user.agencyName || chosen.agencyName}. You can switch ON TRAVEL.`, 'success');
+      }
+      applyUser(state.user);
+    } catch (error) {
+      failed = true;
+      setAgencyError((error && error.message) || 'Could not send your agency request. Please try again.');
+      if (error && error.code === 'AGENCY_NOT_FOUND') loadAgencies({ force: true });
+    } finally {
+      state.agencySaving = false;
+      if (state.user) {
+        renderDriverView();
+        if (failed && els.agencySave) els.agencySave.focus();
+      }
+    }
+  }
+
   function renderDriverView() {
     if (!isDriver()) return;
     const user = state.user;
@@ -1785,7 +2203,10 @@
       els.plateInput.value = user.busPlateNumber || '';
     }
     updatePlateControls();
+    renderAgencyCard();
 
+    const gate = agencyGate(user);
+    const approved = isAgencyApproved(user);
     let stateName = 'idle';
     let title = 'OFF TRAVEL';
     let text = 'Save your bus plate number, then switch ON TRAVEL when you begin your route.';
@@ -1806,7 +2227,11 @@
       stateName = 'error';
       title = 'Sharing stopped';
       text = travel.error;
-    } else if (user.busPlateNumber) {
+    } else if (!user.busPlateNumber) {
+      text = 'Save your bus plate number, then switch ON TRAVEL when you begin your route.';
+    } else if (!approved) {
+      text = gate.text;
+    } else {
       text = `Bus ${user.busPlateNumber} is ready. Switch ON TRAVEL to show it on the passenger map.`;
     }
 
@@ -1831,7 +2256,7 @@
     button.classList.toggle('is-loading', busy);
     button.setAttribute('aria-checked', isOn ? 'true' : 'false');
     button.setAttribute('aria-busy', busy ? 'true' : 'false');
-    button.disabled = busy || (!travel.active && !user.busPlateNumber);
+    button.disabled = busy || (!travel.active && (!user.busPlateNumber || !approved));
     if (els.travelToggleLabel) {
       els.travelToggleLabel.textContent = travel.starting
         ? 'Switching ON…'
@@ -1839,18 +2264,14 @@
           ? 'Switching OFF…'
           : isOn ? 'ON TRAVEL' : 'OFF TRAVEL';
     }
-    if (els.travelToggleHint) {
-      els.travelToggleHint.textContent = !user.busPlateNumber && !travel.active
-        ? 'Save your bus plate number first'
-        : travel.starting
-          ? 'Requesting GPS access from this device'
-          : travel.ending
-            ? 'Updating your status for passengers'
-            : isOn
-              ? 'Passengers can see your bus on the map'
-              : 'Toggle on when you start your route';
-    }
-    button.title = !travel.active && !user.busPlateNumber ? 'Save your bus plate number first' : '';
+    let toggleHint = 'Toggle on when you start your route';
+    if (!travel.active && !user.busPlateNumber) toggleHint = 'Save your bus plate number first';
+    else if (!travel.active && !approved) toggleHint = gate.hint || 'Agency approval required';
+    else if (travel.starting) toggleHint = 'Requesting GPS access from this device';
+    else if (travel.ending) toggleHint = 'Updating your status for passengers';
+    else if (isOn) toggleHint = 'Passengers can see your bus on the map';
+    if (els.travelToggleHint) els.travelToggleHint.textContent = toggleHint;
+    button.title = !travel.active && (!user.busPlateNumber || !approved) ? toggleHint : '';
     syncDriverOffTravelMarker();
   }
 
@@ -2036,6 +2457,15 @@
   els.busesList.addEventListener('click', handleBusListClick);
   els.signOutBtn.addEventListener('click', signOut);
 
+  if (els.agencyForm) els.agencyForm.addEventListener('submit', handleAgencySubmit);
+  if (els.agencySelect) {
+    els.agencySelect.addEventListener('change', () => {
+      state.agencyDraftId = els.agencySelect.value || '';
+      hideAgencyError();
+      renderAgencyCard();
+    });
+  }
+
   if (els.nameForm) els.nameForm.addEventListener('submit', handleNameSubmit);
   if (els.nameInput) {
     els.nameInput.addEventListener('input', () => {
@@ -2066,6 +2496,10 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden || !state.user) return;
     refreshBuses();
+    if (isDriver()) {
+      loadAgencies({ force: true });
+      refreshDriverAgencyState({ force: true, silent: true });
+    }
     if (isDriver() && travel.active && travel.lastFix && Date.now() - travel.lastSentAt >= HEARTBEAT_MS) {
       pushLocation(travel.lastFix);
     }
@@ -2206,12 +2640,21 @@
         if (!state.user) return;
         openPanel();
         if (isDriver()) {
-          showToast(
-            user.busPlateNumber
-              ? `Driver dashboard ready for Bus ${user.busPlateNumber}. Switch ON TRAVEL when you begin your route.`
-              : 'Set your bus plate number, then switch ON TRAVEL when you are ready.',
-            user.busPlateNumber ? 'success' : 'info'
-          );
+          if (!isAgencyApproved(user)) {
+            showToast(
+              user.busPlateNumber
+                ? agencyGate(user).text
+                : 'Set your bus plate number, choose a transportation agency, and wait for approval before switching ON TRAVEL.',
+              'info'
+            );
+          } else {
+            showToast(
+              user.busPlateNumber
+                ? `Driver dashboard ready for Bus ${user.busPlateNumber}. Switch ON TRAVEL when you begin your route.`
+                : 'Set your bus plate number, then switch ON TRAVEL when you are ready.',
+              user.busPlateNumber ? 'success' : 'info'
+            );
+          }
         } else {
           showToast(`Signed in as ${user.name || user.email}. Tracking live buses.`, 'success');
         }

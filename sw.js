@@ -7,7 +7,7 @@
 'use strict';
 
 const CACHE_PREFIX = 'waypoint-pwa-';
-const CACHE_VERSION = 'v37';
+const CACHE_VERSION = 'v38';
 const STATIC_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}-static`;
 const PAGE_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}-pages`;
 const OFFLINE_URL = new URL('./pages/offline.html', self.registration.scope).href;
@@ -20,16 +20,16 @@ const PRECACHE_URLS = [
   './pages/admin.html',
   './pages/offline.html',
   './manifest.webmanifest',
-  './assets/css/styles.css?v=36',
-  './assets/css/auth.css?v=36',
-  './assets/css/admin.css?v=36',
+  './assets/css/styles.css?v=38',
+  './assets/css/auth.css?v=38',
+  './assets/css/admin.css?v=38',
   './assets/images/landing_page_bg.png',
   './assets/js/firebase-config.js',
-  './assets/js/backend.js?v=36',
-  './assets/js/auth.js?v=36',
-  './assets/js/admin.js?v=36',
-  './assets/js/app.js?v=36',
-  './assets/js/tracking.js?v=36',
+  './assets/js/backend.js?v=38',
+  './assets/js/auth.js?v=38',
+  './assets/js/admin.js?v=38',
+  './assets/js/app.js?v=38',
+  './assets/js/tracking.js?v=38',
   './assets/js/pwa.js',
   './assets/vendor/leaflet/leaflet.css',
   './assets/vendor/leaflet/leaflet.js',
