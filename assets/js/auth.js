@@ -52,6 +52,13 @@
     };
   });
 
+  const agencySelect = document.getElementById('agency-select');
+  const agencyError = document.getElementById('agency-error');
+  const agencyField = document.getElementById('agency-field');
+  const agencyNote = document.getElementById('agency-note');
+  let agenciesLoaded = false;
+  let agenciesPromise = null;
+
   const roleInputs = Array.from(form.querySelectorAll('input[name="role"]'));
   const passwordRequirements = page === 'signup' && fields.password
     ? {
@@ -136,6 +143,96 @@
     if (els.roleFieldset) els.roleFieldset.classList.toggle('has-error', hasError);
   }
 
+  function setAgencyError(message) {
+    const hasError = Boolean(message);
+    if (agencyError) {
+      agencyError.textContent = message || '';
+      agencyError.hidden = !hasError;
+    }
+    if (agencyField) agencyField.classList.toggle('has-error', hasError);
+    if (agencySelect) agencySelect.setAttribute('aria-invalid', hasError ? 'true' : 'false');
+  }
+
+  function selectedAgencyId() {
+    return agencySelect ? (agencySelect.value || 'new') : 'new';
+  }
+
+  function selectedAgencyName() {
+    if (!agencySelect || agencySelect.value === 'new') return '';
+    const option = agencySelect.options[agencySelect.selectedIndex];
+    return option ? option.textContent : '';
+  }
+
+  function setAgencyNote(parts) {
+    const span = agencyNote ? agencyNote.querySelector('span') : null;
+    if (!span) return;
+    span.textContent = '';
+    parts.forEach((part) => {
+      if (typeof part === 'string') {
+        span.appendChild(document.createTextNode(part));
+      } else {
+        const strong = document.createElement('strong');
+        strong.textContent = part.strong;
+        span.appendChild(strong);
+      }
+    });
+  }
+
+  function updateAgencyNote() {
+    if (selectedRole() !== 'admin') return;
+    const name = selectedAgencyName();
+    if (name) {
+      setAgencyNote(['You will join ', { strong: name }, ' as an administrator and manage its drivers from the dashboard.']);
+    } else {
+      setAgencyNote([
+        'Choose an existing agency to join it, or keep ',
+        { strong: 'NEW AGENCY' },
+        ' to set up your own agency name and logo in the dashboard.'
+      ]);
+    }
+  }
+
+  function populateAgencies(list) {
+    if (!agencySelect) return;
+    const current = selectedAgencyId();
+    agencySelect.textContent = '';
+    const newOption = document.createElement('option');
+    newOption.value = 'new';
+    newOption.textContent = 'NEW AGENCY';
+    agencySelect.appendChild(newOption);
+    list.forEach((agency) => {
+      if (!agency || !agency.id || !agency.agencyName) return;
+      const option = document.createElement('option');
+      option.value = String(agency.id);
+      option.textContent = agency.agencyName;
+      agencySelect.appendChild(option);
+    });
+    const hasCurrent = Array.from(agencySelect.options).some((option) => option.value === current);
+    agencySelect.value = hasCurrent ? current : 'new';
+  }
+
+  function loadAgencies(force) {
+    if (!agencySelect || !Backend || typeof Backend.getAgencies !== 'function') return Promise.resolve();
+    if (agenciesLoaded && !force) return Promise.resolve();
+    if (agenciesPromise && !force) return agenciesPromise;
+    agencySelect.setAttribute('aria-busy', 'true');
+    agenciesPromise = (async () => {
+      try {
+        const list = await Backend.getAgencies();
+        populateAgencies(Array.isArray(list) ? list : []);
+        agenciesLoaded = true;
+      } catch (error) {
+        agenciesLoaded = false;
+      } finally {
+        agencySelect.removeAttribute('aria-busy');
+        agenciesPromise = null;
+      }
+      updateAgencyNote();
+      updateGoogleUi();
+    })();
+    return agenciesPromise;
+  }
+
   function showFormError(message) {
     els.formErrorText.textContent = message;
     els.formError.hidden = false;
@@ -202,7 +299,10 @@
       } else if (isDriver) {
         els.googleHint.textContent = 'Google will create a Bus driver account. Add your Bus Plate Number in the driver dashboard before switching ON TRAVEL.';
       } else if (isAdmin) {
-        els.googleHint.textContent = 'Google will create an Administrator account. Set up your transportation agency name and logo in the dashboard.';
+        const chosen = selectedAgencyName();
+        els.googleHint.textContent = chosen
+          ? `Google will create an Administrator account for ${chosen}.`
+          : 'Google will create an Administrator account. Set up your new transportation agency in the dashboard.';
       } else {
         els.googleHint.textContent = 'Google will create a Passenger account using your Google name and Gmail address.';
       }
@@ -290,15 +390,27 @@
     updatePasswordRequirements();
   }
 
+  if (agencySelect) {
+    agencySelect.addEventListener('change', () => {
+      setAgencyError('');
+      hideFormError();
+      updateAgencyNote();
+      updateGoogleUi();
+    });
+  }
+
   roleInputs.forEach((input) => {
     input.addEventListener('change', () => {
       setRoleError('');
+      setAgencyError('');
       hideFormError();
       const role = selectedRole();
       if (els.driverFields) els.driverFields.hidden = role !== 'driver';
       if (els.adminFields) els.adminFields.hidden = role !== 'admin';
+      if (role === 'admin' && page === 'signup') loadAgencies();
       // Google sign-up follows the chosen role; drivers set their plate later
-      // in the driver dashboard and administrators set up their agency.
+      // in the driver dashboard and administrators set up or join an agency.
+      updateAgencyNote();
       updateGoogleUi();
     });
   });
@@ -348,9 +460,16 @@
       firstInvalid = firstInvalid || 'role';
     }
 
+    if (page === 'signup' && values.role === 'admin' && !values.agencyId) {
+      setAgencyError('Choose an agency or NEW AGENCY.');
+      firstInvalid = firstInvalid || 'agency';
+    }
+
     if (firstInvalid === 'role') {
       const firstRole = roleInputs[0];
       if (firstRole) firstRole.focus({ preventScroll: true });
+    } else if (firstInvalid === 'agency') {
+      if (agencySelect) agencySelect.focus({ preventScroll: true });
     } else if (firstInvalid) {
       fields[firstInvalid].input.focus({ preventScroll: true });
     }
@@ -364,6 +483,7 @@
       role: selectedRole()
     };
     if (fields.name) values.name = normalizeName(fields.name.input.value);
+    if (page === 'signup' && values.role === 'admin') values.agencyId = selectedAgencyId();
     return values;
   }
 
@@ -392,6 +512,12 @@
     }
     if (code === 'INVALID_ROLE') {
       setRoleError(message);
+      return;
+    }
+    if (code === 'AGENCY_NOT_FOUND' && values && values.role === 'admin') {
+      setAgencyError(message);
+      if (agencySelect) agencySelect.focus({ preventScroll: true });
+      loadAgencies(true);
       return;
     }
     if (code === 'INVALID_PASSWORD' && page === 'signup') {
@@ -432,12 +558,14 @@
       if (page === 'login') {
         user = await Backend.login({ email: values.email, password: values.password });
       } else {
-        user = await Backend.signup({
+        const payload = {
           name: values.name,
           email: values.email,
           password: values.password,
           role: values.role
-        });
+        };
+        if (values.role === 'admin') payload.agencyId = values.agencyId;
+        user = await Backend.signup(payload);
       }
       redirectToDashboard(user);
     } catch (error) {
@@ -478,6 +606,7 @@
           return;
         }
         googlePayload = { role };
+        if (role === 'admin') googlePayload.agencyId = selectedAgencyId();
       }
 
       hideFormError();
@@ -563,7 +692,9 @@
       // Fall through: mode note stays hidden and requests will surface an error on submit.
     }
     if (Backend.getMode() === 'local' && els.modeNote) els.modeNote.hidden = false;
+    updateAgencyNote();
     updateGoogleUi();
+    if (page === 'signup') await loadAgencies();
     await refreshSessionBanner();
   }
 

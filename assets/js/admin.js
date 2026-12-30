@@ -109,7 +109,6 @@
     ready: false,
     navOpen: false,
     activeSection: 'overview',
-    navLockUntil: 0,
     drivers: [],
     driversLoaded: false,
     driversLoading: false,
@@ -888,14 +887,23 @@
     }
   }
 
+  function hasSection(id) {
+    return Boolean(id) && els.sections.some((section) => (section.id || section.dataset.adminSection) === id);
+  }
+
   function setActiveSection(id) {
-    if (!id) return;
-    state.activeSection = id;
+    const target = hasSection(id) ? id : 'overview';
+    state.activeSection = target;
+    els.sections.forEach((section) => {
+      const active = section.dataset.adminSection === target;
+      section.hidden = !active;
+      section.classList.toggle('is-active', active);
+    });
     let title = '';
-    const section = els.sections.find((item) => item.id === id);
+    const section = els.sections.find((item) => item.id === target);
     if (section) title = section.dataset.navTitle || '';
     els.navLinks.forEach((link) => {
-      const active = link.dataset.navLink === id;
+      const active = link.dataset.navLink === target;
       link.classList.toggle('is-active', active);
       if (active) link.setAttribute('aria-current', 'location');
       else link.removeAttribute('aria-current');
@@ -903,37 +911,14 @@
     if (els.breadcrumb && title) els.breadcrumb.textContent = title;
   }
 
-  function detectActiveSection() {
-    if (!els.sections.length) return;
-    if (Date.now() < state.navLockUntil) return;
-    const marker = window.scrollY + Math.min(window.innerHeight * 0.32, 240);
-    const canScroll = document.documentElement.scrollHeight > window.innerHeight + 8;
-    const atBottom = canScroll && (window.innerHeight + window.scrollY) >= (document.documentElement.scrollHeight - 8);
-    let current = els.sections[0].id;
-    if (atBottom) {
-      current = els.sections[els.sections.length - 1].id;
-    } else {
-      els.sections.forEach((section) => {
-        const top = section.getBoundingClientRect().top + window.scrollY;
-        if (top <= marker) current = section.id;
-      });
-    }
-    if (current !== state.activeSection) setActiveSection(current);
-  }
-
-  let scrollTicking = false;
-  window.addEventListener('scroll', () => {
-    if (scrollTicking || !state.ready) return;
-    scrollTicking = true;
-    window.requestAnimationFrame(() => {
-      scrollTicking = false;
-      detectActiveSection();
-    });
-  }, { passive: true });
-
   window.addEventListener('resize', () => {
     if (state.navOpen && !window.matchMedia('(max-width: 960px)').matches) setNavOpen(false, false);
-    detectActiveSection();
+  });
+
+  window.addEventListener('hashchange', () => {
+    if (!state.ready) return;
+    const id = window.location.hash ? window.location.hash.slice(1) : '';
+    if (hasSection(id) && id !== state.activeSection) setActiveSection(id);
   });
 
   document.addEventListener('keydown', (event) => {
@@ -952,14 +937,22 @@
   if (els.scrim) {
     els.scrim.addEventListener('click', () => setNavOpen(false, true));
   }
-  // Keep the highlight steady while smooth-scrolling to an in-page section.
+  // In-page links switch the visible dashboard tab instead of scrolling
+  // through stacked sections.
   document.querySelectorAll('a[href^="#"]').forEach((link) => {
-    link.addEventListener('click', () => {
+    link.addEventListener('click', (event) => {
       const id = (link.getAttribute('href') || '').slice(1);
-      if (!id || !els.sections.some((section) => section.id === id)) return;
-      state.navLockUntil = Date.now() + 800;
+      if (!hasSection(id)) return;
+      event.preventDefault();
       setActiveSection(id);
       if (state.navOpen) setNavOpen(false, false);
+      try {
+        window.history.replaceState(null, '', `#${id}`);
+      } catch (error) {
+        // History API can be restricted in sandboxed previews; harmless.
+      }
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
     });
   });
 
@@ -1162,31 +1155,23 @@
     renderAccount();
     fillForm(user);
     renderDrivers();
+    const initialHash = window.location.hash ? window.location.hash.slice(1) : '';
+    setActiveSection(hasSection(initialHash) ? initialHash : 'overview');
     if (els.loading) els.loading.hidden = true;
     if (els.dashboard) els.dashboard.hidden = false;
     document.body.dataset.role = 'admin';
 
     loadDrivers({ force: true, silent: true });
     startDriversPolling();
-    detectActiveSection();
-    const initialHash = window.location.hash ? window.location.hash.slice(1) : '';
-    if (initialHash && els.sections.some((section) => section.id === initialHash)) {
-      state.navLockUntil = Date.now() + 800;
-      setActiveSection(initialHash);
-      window.requestAnimationFrame(() => {
-        const target = document.getElementById(initialHash);
-        if (target) target.scrollIntoView({ block: 'start' });
-      });
-    }
 
     const params = new URLSearchParams(window.location.search);
     const hasWelcome = params.has('welcome');
     if (hasWelcome) {
       stripWelcomeParam();
       if (user.agencyName) {
-        showWelcome(`Signed in as administrator for ${user.agencyName}. You can update your agency setup below.`);
+        showWelcome(`Signed in as administrator for ${user.agencyName}.`);
       } else {
-        showWelcome('Welcome! Set your transportation agency name and upload your agency logo below.');
+        showWelcome('Welcome! Set your transportation agency name and logo.');
       }
     }
   }

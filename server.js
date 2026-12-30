@@ -209,6 +209,17 @@ function normalizeAgencyApprovalStatus(value) {
   return value === 'pending' || value === 'approved' || value === 'rejected' ? value : 'none';
 }
 
+function adminAgencyId(admin) {
+  if (!admin || admin.role !== 'admin') return null;
+  return admin.agencyId || admin.id || null;
+}
+
+function normalizeAdminAgencyChoice(value) {
+  const id = String(value || '').trim();
+  if (!id || id.toLowerCase() === 'new') return null;
+  return id;
+}
+
 function publicUser(user) {
   return {
     id: user.id,
@@ -217,7 +228,9 @@ function publicUser(user) {
     role: user.role,
     busPlateNumber: user.busPlateNumber || null,
     travelActive: Boolean(user.travelActive),
-    agencyId: user.role === 'driver' ? (user.agencyId || null) : null,
+    agencyId: user.role === 'driver'
+      ? (user.agencyId || null)
+      : (user.role === 'admin' ? (user.agencyId || (user.agencyName ? user.id : null)) : null),
     agencyName: user.agencyName || null,
     agencyLogo: user.agencyLogo || null,
     agencyApprovalStatus: user.role === 'driver' ? normalizeAgencyApprovalStatus(user.agencyApprovalStatus) : 'none',
@@ -228,10 +241,28 @@ function publicUser(user) {
 
 function publicAgency(admin) {
   return {
-    id: admin.id,
+    id: adminAgencyId(admin),
     agencyName: admin.agencyName,
     agencyLogo: admin.agencyLogo || null
   };
+}
+
+function agencyDirectory() {
+  const byId = new Map();
+  db.users.forEach((item) => {
+    if (!item || item.role !== 'admin' || !item.agencyName) return;
+    const id = adminAgencyId(item);
+    if (!id) return;
+    const existing = byId.get(id);
+    if (!existing || item.id === id) byId.set(id, publicAgency(item));
+  });
+  return Array.from(byId.values()).sort((a, b) => a.agencyName.localeCompare(b.agencyName));
+}
+
+function findAgency(agencyId) {
+  const id = String(agencyId || '').trim();
+  if (!id) return null;
+  return agencyDirectory().find((agency) => agency.id === id) || null;
 }
 
 function publicDriverApplication(driver) {
@@ -252,7 +283,9 @@ function publicDriverApplication(driver) {
 
 function linkedAgencyForDriver(driver) {
   if (!driver || driver.role !== 'driver' || !driver.agencyId) return null;
-  return db.users.find((item) => item.id === driver.agencyId && item.role === 'admin' && item.agencyName) || null;
+  const agency = findAgency(driver.agencyId);
+  if (!agency) return null;
+  return db.users.find((item) => item.id === driver.agencyId && item.role === 'admin' && item.agencyName) || agency;
 }
 
 function assertDriverApprovedForTravel(driver) {
@@ -512,6 +545,16 @@ async function handleApi(req, res, pathname) {
     if (db.users.some((user) => user.email === email)) {
       throw new HttpError(409, 'An account with this Gmail address already exists. Try signing in instead.', 'EMAIL_TAKEN');
     }
+    let chosenAgency = null;
+    if (role === 'admin') {
+      const requestedAgencyId = normalizeAdminAgencyChoice(body.agencyId);
+      if (requestedAgencyId) {
+        chosenAgency = findAgency(requestedAgencyId);
+        if (!chosenAgency) {
+          throw new HttpError(404, 'That transportation agency is no longer available. Choose NEW AGENCY to create one.', 'AGENCY_NOT_FOUND');
+        }
+      }
+    }
     const salt = crypto.randomBytes(16).toString('hex');
     const user = {
       id: `u_${crypto.randomUUID()}`,
@@ -522,9 +565,9 @@ async function handleApi(req, res, pathname) {
       salt,
       busPlateNumber: null,
       travelActive: false,
-      agencyId: null,
-      agencyName: null,
-      agencyLogo: null,
+      agencyId: chosenAgency ? chosenAgency.id : null,
+      agencyName: chosenAgency ? chosenAgency.agencyName : null,
+      agencyLogo: chosenAgency ? chosenAgency.agencyLogo || null : null,
       agencyApprovalStatus: 'none',
       agencyRequestedAt: null,
       agencyReviewedAt: null,
@@ -597,12 +640,16 @@ async function handleApi(req, res, pathname) {
     const body = await readJsonBody(req, AGENCY_BODY_BYTES);
     const agencyName = validateAgencyName(body.agencyName);
     const agencyLogo = validateAgencyLogo(body.agencyLogo);
-    user.agencyName = agencyName;
-    user.agencyLogo = agencyLogo;
-    user.updatedAt = Date.now();
-    // Keep the agency snapshot on linked drivers in sync with the admin profile.
+    const agencyId = adminAgencyId(user);
+    const now = Date.now();
+    // Keep every administrator and linked driver in sync with the agency profile.
     db.users.forEach((item) => {
-      if (item.role === 'driver' && item.agencyId === user.id) {
+      if (item.role === 'admin' && adminAgencyId(item) === agencyId) {
+        item.agencyId = agencyId;
+        item.agencyName = agencyName;
+        item.agencyLogo = agencyLogo;
+        item.updatedAt = now;
+      } else if (item.role === 'driver' && item.agencyId === agencyId) {
         item.agencyName = agencyName;
         item.agencyLogo = agencyLogo;
       }
@@ -612,12 +659,7 @@ async function handleApi(req, res, pathname) {
   }
 
   if (method === 'GET' && pathname === '/api/agencies') {
-    requireUser(req);
-    const agencies = db.users
-      .filter((item) => item.role === 'admin' && item.agencyName)
-      .map(publicAgency)
-      .sort((a, b) => a.agencyName.localeCompare(b.agencyName));
-    return sendJson(res, 200, { agencies });
+    return sendJson(res, 200, { agencies: agencyDirectory() });
   }
 
   if (method === 'POST' && pathname === '/api/driver/agency') {
@@ -630,7 +672,7 @@ async function handleApi(req, res, pathname) {
     if (user.travelActive) {
       throw new HttpError(409, 'Switch OFF TRAVEL before changing your transportation agency.', 'TRAVEL_ACTIVE');
     }
-    const agency = db.users.find((item) => item.id === agencyId && item.role === 'admin' && item.agencyName);
+    const agency = findAgency(agencyId);
     if (!agency) {
       throw new HttpError(404, 'That transportation agency is not available. Choose another agency.', 'AGENCY_NOT_FOUND');
     }
@@ -651,8 +693,9 @@ async function handleApi(req, res, pathname) {
 
   if (method === 'GET' && pathname === '/api/admin/drivers') {
     const admin = requireAdmin(req);
+    const agencyId = adminAgencyId(admin);
     const drivers = db.users
-      .filter((item) => item.role === 'driver' && item.agencyId === admin.id)
+      .filter((item) => item.role === 'driver' && item.agencyId === agencyId)
       .map(publicDriverApplication)
       .sort((a, b) => {
         const aPending = a.agencyApprovalStatus === 'pending' ? 0 : 1;
@@ -680,7 +723,8 @@ async function handleApi(req, res, pathname) {
     if (!admin.agencyName) {
       throw new HttpError(409, 'Save your transportation agency name before reviewing driver requests.', 'AGENCY_PROFILE_REQUIRED');
     }
-    const driver = db.users.find((item) => item.id === driverId && item.role === 'driver' && item.agencyId === admin.id);
+    const agencyId = adminAgencyId(admin);
+    const driver = db.users.find((item) => item.id === driverId && item.role === 'driver' && item.agencyId === agencyId);
     if (!driver) {
       throw new HttpError(404, 'Driver request not found for your agency.', 'DRIVER_NOT_FOUND');
     }
@@ -712,7 +756,8 @@ async function handleApi(req, res, pathname) {
     if (!admin.agencyName) {
       throw new HttpError(409, 'Save your transportation agency name before updating driver details.', 'AGENCY_PROFILE_REQUIRED');
     }
-    const driver = db.users.find((item) => item.id === driverId && item.role === 'driver' && item.agencyId === admin.id);
+    const agencyId = adminAgencyId(admin);
+    const driver = db.users.find((item) => item.id === driverId && item.role === 'driver' && item.agencyId === agencyId);
     if (!driver) {
       throw new HttpError(404, 'Driver request not found for your agency.', 'DRIVER_NOT_FOUND');
     }
@@ -757,7 +802,8 @@ async function handleApi(req, res, pathname) {
     if (!driverId) {
       throw new HttpError(400, 'Choose a driver to remove.', 'INVALID_DRIVER');
     }
-    const driver = db.users.find((item) => item.id === driverId && item.role === 'driver' && item.agencyId === admin.id);
+    const agencyId = adminAgencyId(admin);
+    const driver = db.users.find((item) => item.id === driverId && item.role === 'driver' && item.agencyId === agencyId);
     if (!driver) {
       throw new HttpError(404, 'Driver request not found for your agency.', 'DRIVER_NOT_FOUND');
     }

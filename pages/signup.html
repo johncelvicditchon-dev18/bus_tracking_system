@@ -21,11 +21,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/styles.css?v=39">
-  <link rel="stylesheet" href="../assets/css/auth.css?v=39">
+  <link rel="stylesheet" href="../assets/css/styles.css?v=40">
+  <link rel="stylesheet" href="../assets/css/auth.css?v=40">
   <script src="../assets/js/firebase-config.js" defer></script>
-  <script src="../assets/js/backend.js?v=39" defer></script>
-  <script src="../assets/js/auth.js?v=39" defer></script>
+  <script src="../assets/js/backend.js?v=40" defer></script>
+  <script src="../assets/js/auth.js?v=40" defer></script>
   <script src="../assets/js/pwa.js" defer></script>
 </head>
 <body class="auth-page" data-auth-page="signup">
@@ -46,6 +46,7 @@
       <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
       <symbol id="i-map" viewBox="0 0 24 24"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></symbol>
       <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v6c0 4.4 3.1 7.9 7.5 9 4.4-1.1 7.5-4.6 7.5-9V6L12 3Z"/><path d="m9 12 2.2 2.2L15.2 10"/></symbol>
+      <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     </defs>
   </svg>
 
@@ -212,11 +213,24 @@
           <div id="admin-fields" class="auth-driver-box auth-admin-box" hidden>
             <p class="auth-driver-box-title">
               <span class="auth-driver-box-icon" aria-hidden="true"><svg class="icon"><use href="#i-shield"></use></svg></span>
-              Administrator dashboard setup
+              Administrator agency
             </p>
-            <p class="auth-driver-note">
+            <div class="auth-field" id="agency-field" data-field="agency">
+              <div class="auth-field-label-row">
+                <label for="agency-select">Which agency do you belong to?</label>
+              </div>
+              <div class="auth-input-shell auth-select-shell">
+                <svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+                <select id="agency-select" name="agencyId" aria-describedby="agency-note agency-error">
+                  <option value="new">NEW AGENCY</option>
+                </select>
+                <svg class="icon auth-select-chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+              </div>
+              <p id="agency-error" class="auth-field-error" role="alert" hidden></p>
+            </div>
+            <p id="agency-note" class="auth-driver-note">
               <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
-              <span>After signing up, you will open the administrator dashboard (with no map) to set your <strong>Transportation Agency Name</strong> and upload your <strong>agency logo</strong>.</span>
+              <span>Choose an existing agency to join it, or keep <strong>NEW AGENCY</strong> to set up your own agency name and logo in the dashboard.</span>
             </p>
           </div>
 

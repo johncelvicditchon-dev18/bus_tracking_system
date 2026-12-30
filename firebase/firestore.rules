@@ -12,10 +12,24 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
 
+    function myAgencyId() {
+      let uid = request.auth.uid;
+      let profile = get(/databases/$(database)/documents/users/$(uid)).data;
+      return (
+        'agencyId' in profile
+        && profile.agencyId is string
+        && profile.agencyId.size() > 0
+      ) ? profile.agencyId : uid;
+    }
+
+    function isAgencyAdminFor(agencyId) {
+      return isAdmin() && (request.auth.uid == agencyId || myAgencyId() == agencyId);
+    }
+
     function isAgencyAdminForDriver(driverUid) {
       return isAdmin()
         && exists(/databases/$(database)/documents/agencyDrivers/$(driverUid))
-        && get(/databases/$(database)/documents/agencyDrivers/$(driverUid)).data.agencyId == request.auth.uid;
+        && get(/databases/$(database)/documents/agencyDrivers/$(driverUid)).data.agencyId == myAgencyId();
     }
 
     // User profile documents: a signed-in user can read/write their own. The
@@ -25,7 +39,30 @@ service cloud.firestore {
       allow read: if signedIn() && request.auth.uid == uid;
       allow create, delete: if signedIn() && request.auth.uid == uid;
       allow update: if signedIn() && (
-        request.auth.uid == uid
+        (
+          request.auth.uid == uid
+          // A profile's role is fixed at creation, and administrator agency
+          // membership (agencyId) cannot be pointed at another agency.
+          && request.resource.data.role == resource.data.role
+          && (
+            resource.data.role != 'admin'
+            || !('agencyId' in request.resource.data.diff(resource.data).affectedKeys())
+            || (
+              'agencyId' in resource.data
+              && (
+                request.resource.data.agencyId == resource.data.agencyId
+                || (
+                  resource.data.agencyId == null
+                  && request.resource.data.agencyId == request.auth.uid
+                )
+              )
+            )
+            || (
+              !('agencyId' in resource.data)
+              && request.resource.data.agencyId == request.auth.uid
+            )
+          )
+        )
         || (
           isAgencyAdminForDriver(uid)
           && request.resource.data.role == resource.data.role
@@ -37,13 +74,13 @@ service cloud.firestore {
       );
     }
 
-    // Transportation agencies created by administrator accounts. Signed-in
-    // drivers may browse the directory to choose an agency.
+    // Transportation agencies created by administrator accounts. The directory
+    // is public so the sign-up page can list existing agencies before an
+    // administrator joins one. Members of an agency may update its profile.
     match /agencies/{agencyId} {
-      allow read: if signedIn();
+      allow read: if true;
       allow create, update: if signedIn()
-        && request.auth.uid == agencyId
-        && isAdmin()
+        && isAgencyAdminFor(agencyId)
         && request.resource.data.agencyName is string
         && request.resource.data.agencyName.size() >= 2
         && request.resource.data.agencyName.size() <= 100;
@@ -56,9 +93,9 @@ service cloud.firestore {
     match /agencyDrivers/{driverUid} {
       allow get: if signedIn() && (
         request.auth.uid == driverUid
-        || (isAdmin() && resource != null && resource.data.agencyId == request.auth.uid)
+        || (isAdmin() && resource != null && resource.data.agencyId == myAgencyId())
       );
-      allow list: if signedIn() && isAdmin() && resource.data.agencyId == request.auth.uid;
+      allow list: if signedIn() && isAdmin() && resource.data.agencyId == myAgencyId();
       allow create: if signedIn()
         && request.auth.uid == driverUid
         && request.resource.data.driverId == driverUid
@@ -96,7 +133,7 @@ service cloud.firestore {
         )
         || (
           isAdmin()
-          && resource.data.agencyId == request.auth.uid
+          && resource.data.agencyId == myAgencyId()
           && request.resource.data.driverId == resource.data.driverId
           && request.resource.data.agencyId == resource.data.agencyId
           && (
@@ -117,7 +154,7 @@ service cloud.firestore {
       );
       allow delete: if signedIn() && (
         request.auth.uid == driverUid
-        || (isAdmin() && resource != null && resource.data.agencyId == request.auth.uid)
+        || (isAdmin() && resource != null && resource.data.agencyId == myAgencyId())
       );
     }
 

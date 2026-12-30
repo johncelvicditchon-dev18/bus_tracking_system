@@ -509,6 +509,55 @@ body.auth-page {
   letter-spacing: 0.02em;
 }
 
+.auth-select-shell {
+  position: relative;
+  padding-right: 10px;
+}
+
+.auth-input-shell select {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 24px 0 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 700;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  text-overflow: ellipsis;
+}
+
+.auth-input-shell select:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.auth-select-shell .auth-select-chevron {
+  position: absolute;
+  right: 12px;
+  width: 16px;
+  height: 16px;
+  color: #7c8ba1;
+  pointer-events: none;
+}
+
+.auth-admin-box .auth-field {
+  gap: 7px;
+  min-width: 0;
+}
+
+.auth-admin-box .auth-field > label,
+.auth-admin-box .auth-field-label-row > label {
+  color: #263449;
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .auth-field.has-error .auth-input-shell {
   border-color: #e5484d;
   background: #fffafa;
@@ -1225,7 +1274,8 @@ body.auth-page {
       max(14px, env(safe-area-inset-left));
   }
 
-  .auth-input-shell input {
+  .auth-input-shell input,
+  .auth-input-shell select {
     font-size: 16px;
   }
 
@@ -1349,6 +1399,7 @@ body.auth-page {
   .role-option-body,
   .auth-google-btn,
   .auth-input-shell,
+  .auth-input-shell select,
   .password-requirement,
   .password-requirement-icon {
     transition: none;
