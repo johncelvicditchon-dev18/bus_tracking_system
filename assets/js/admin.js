@@ -53,8 +53,24 @@
     driversEmpty: $('#drivers-empty'),
     driversEmptyTitle: $('#drivers-empty-title'),
     driversEmptyText: $('#drivers-empty-text'),
+    driversTableWrap: $('#drivers-table-wrap'),
     driversList: $('#drivers-list'),
     driversCardSubtitle: $('#drivers-card-subtitle'),
+    driverDialog: $('#driver-dialog'),
+    driverEditForm: $('#driver-edit-form'),
+    driverDialogKicker: $('#driver-dialog-kicker'),
+    driverDialogTitle: $('#driver-dialog-title'),
+    driverDialogClose: $('#driver-dialog-close'),
+    driverEditFields: $('#driver-edit-fields'),
+    driverEditName: $('#driver-edit-name'),
+    driverEditPlate: $('#driver-edit-plate'),
+    driverEditEmail: $('#driver-edit-email'),
+    driverDeleteCopy: $('#driver-delete-copy'),
+    driverDeleteName: $('#driver-delete-name'),
+    driverDialogError: $('#driver-dialog-error'),
+    driverDialogCancel: $('#driver-dialog-cancel'),
+    driverDialogSave: $('#driver-dialog-save'),
+    driverDialogDelete: $('#driver-dialog-delete'),
     accountName: $('#account-name'),
     accountEmail: $('#account-email'),
     accountAgency: $('#account-agency'),
@@ -103,6 +119,9 @@
     driversFeedback: null,
     driversFeedbackTimer: null,
     reviewingKey: '',
+    driverDialogMode: '',
+    driverDialogDriverId: '',
+    driverDialogBusy: false,
     driversPollTimer: null
   };
 
@@ -112,6 +131,10 @@
 
   function normalizeName(value) {
     return String(value || '').trim().replace(/\s+/g, ' ');
+  }
+
+  function normalizePlateValue(value) {
+    return String(value || '').trim().replace(/\s+/g, ' ').toUpperCase();
   }
 
   function initialsOf(name, email) {
@@ -328,75 +351,220 @@
     if (state.ready) renderDrivers();
   }
 
-  function buildDriverMeta(label, value) {
-    const row = createElement('div');
-    row.append(createElement('dt', '', label), createElement('dd', '', value));
+  function buildDriverRow(driver) {
+    const status = normalizeDriverStatus(driver.agencyApprovalStatus);
+    const row = createElement('tr', 'driver-request');
+    row.dataset.driverId = driver.id;
+    row.dataset.status = status;
+
+    const plateCell = createElement('td', 'driver-cell driver-cell--plate');
+    plateCell.appendChild(
+      driver.busPlateNumber
+        ? createElement('span', 'driver-plate', driver.busPlateNumber)
+        : createElement('span', 'driver-empty-value', '—')
+    );
+
+    const nameCell = createElement('td', 'driver-cell driver-cell--name');
+    const nameText = createElement('strong', 'driver-row-name', driver.name || 'Unknown driver');
+    nameText.title = driver.name || 'Unknown driver';
+    nameCell.appendChild(nameText);
+
+    const emailCell = createElement('td', 'driver-cell driver-cell--email');
+    const emailText = createElement('span', 'driver-row-email', driver.email || '—');
+    emailText.title = driver.email || '';
+    emailCell.appendChild(emailText);
+
+    const actionCell = createElement('td', 'driver-cell driver-cell--action');
+    const actions = createElement('div', 'driver-request-actions');
+    const busy = Boolean(state.reviewingKey) || Boolean(state.driverDialogBusy);
+    const approvingKey = `${driver.id}:approved`;
+    const approving = state.reviewingKey === approvingKey;
+    const approved = status === 'approved';
+
+    const approveBtn = createElement(
+      'button',
+      `admin-review-btn is-approve${approved ? ' is-current' : ''}${approving ? ' is-loading' : ''}`,
+      approving ? 'APPROVING…' : 'APPROVED'
+    );
+    approveBtn.type = 'button';
+    approveBtn.dataset.driverAction = 'approved';
+    approveBtn.dataset.driverId = driver.id;
+    approveBtn.disabled = busy || approved;
+    approveBtn.setAttribute('aria-label', approved ? `${driver.name} is approved` : `Approve ${driver.name}`);
+    approveBtn.setAttribute('aria-pressed', approved ? 'true' : 'false');
+    approveBtn.title = driverStatusLabel(status);
+    if (approving) {
+      approveBtn.classList.add('is-loading');
+      approveBtn.setAttribute('aria-busy', 'true');
+    }
+
+    const editBtn = createElement('button', 'admin-review-btn is-edit', 'EDIT');
+    editBtn.type = 'button';
+    editBtn.dataset.driverAction = 'edit';
+    editBtn.dataset.driverId = driver.id;
+    editBtn.disabled = busy;
+    editBtn.setAttribute('aria-label', `Edit ${driver.name}`);
+
+    const deleteBtn = createElement('button', 'admin-review-btn is-delete', 'DELETE');
+    deleteBtn.type = 'button';
+    deleteBtn.dataset.driverAction = 'delete';
+    deleteBtn.dataset.driverId = driver.id;
+    deleteBtn.disabled = busy;
+    deleteBtn.setAttribute('aria-label', `Delete ${driver.name}`);
+
+    actions.append(approveBtn, editBtn, deleteBtn);
+    actionCell.appendChild(actions);
+    row.append(plateCell, nameCell, emailCell, actionCell);
     return row;
   }
 
-  function buildDriverCard(driver) {
-    const status = normalizeDriverStatus(driver.agencyApprovalStatus);
-    const card = createElement('article', 'driver-request');
-    card.dataset.driverId = driver.id;
-    card.dataset.status = status;
+  function setDriverDialogError(message) {
+    if (!els.driverDialogError) return;
+    els.driverDialogError.textContent = message || '';
+    els.driverDialogError.hidden = !message;
+  }
 
-    const main = createElement('div', 'driver-request-main');
-    const avatar = createElement('span', 'driver-request-avatar', initialsOf(driver.name, driver.email));
-    avatar.setAttribute('aria-hidden', 'true');
-
-    const copy = createElement('div', 'driver-request-copy');
-    const titleRow = createElement('div', 'driver-request-title');
-    const badge = createElement('span', 'driver-status-badge', driverStatusLabel(status));
-    badge.dataset.status = status;
-    titleRow.append(createElement('strong', '', driver.name), badge);
-    copy.appendChild(titleRow);
-    copy.appendChild(createElement('p', 'driver-request-email', driver.email || 'No email on file'));
-
-    const meta = createElement('dl', 'driver-request-meta');
-    meta.appendChild(buildDriverMeta('Bus plate', driver.busPlateNumber || 'Not set'));
-    meta.appendChild(buildDriverMeta('Requested', formatRequestTime(driver.agencyRequestedAt)));
-    meta.appendChild(buildDriverMeta('Travel', driver.travelActive ? 'ON TRAVEL' : 'OFF TRAVEL'));
-    if (status !== 'pending' && driver.agencyReviewedAt) {
-      meta.appendChild(buildDriverMeta('Reviewed', formatRequestTime(driver.agencyReviewedAt)));
+  function updateDriverDialogBusy() {
+    const busy = Boolean(state.driverDialogBusy);
+    const mode = state.driverDialogMode;
+    if (els.driverDialogSave) {
+      els.driverDialogSave.disabled = busy;
+      els.driverDialogSave.textContent = busy && mode === 'edit' ? 'Saving…' : 'Save changes';
     }
-    copy.appendChild(meta);
-    main.append(avatar, copy);
-
-    const actions = createElement('div', 'driver-request-actions');
-    let specs = [];
-    if (status === 'pending') {
-      specs = [
-        { decision: 'approved', label: 'Approve', busy: 'Approving…', className: 'is-approve' },
-        { decision: 'rejected', label: 'Reject', busy: 'Rejecting…', className: 'is-reject' }
-      ];
-    } else if (status === 'approved') {
-      specs = [
-        { decision: 'rejected', label: 'Revoke approval', busy: 'Revoking…', className: 'is-reject' }
-      ];
-    } else if (status === 'rejected') {
-      specs = [
-        { decision: 'approved', label: 'Approve', busy: 'Approving…', className: 'is-approve' }
-      ];
+    if (els.driverDialogDelete) {
+      els.driverDialogDelete.disabled = busy;
+      els.driverDialogDelete.textContent = busy && mode === 'delete' ? 'REMOVING…' : 'DELETE';
     }
-    const reviewBusy = Boolean(state.reviewingKey);
-    specs.forEach((spec) => {
-      const key = `${driver.id}:${spec.decision}`;
-      const busyThis = state.reviewingKey === key;
-      const button = createElement('button', `admin-review-btn ${spec.className}`, busyThis ? spec.busy : spec.label);
-      button.type = 'button';
-      button.dataset.driverAction = spec.decision;
-      button.dataset.driverId = driver.id;
-      button.disabled = reviewBusy;
-      if (busyThis) button.classList.add('is-loading');
-      button.setAttribute('aria-busy', busyThis ? 'true' : 'false');
-      actions.appendChild(button);
-    });
-    if (!specs.length) {
-      actions.appendChild(createElement('span', 'driver-request-hint', 'Waiting for a request'));
-    }
+    if (els.driverDialogCancel) els.driverDialogCancel.disabled = busy;
+    if (els.driverDialogClose) els.driverDialogClose.disabled = busy;
+    if (els.driverEditName) els.driverEditName.disabled = busy;
+    if (els.driverEditPlate) els.driverEditPlate.disabled = busy;
+  }
 
-    card.append(main, actions);
-    return card;
+  function closeDriverDialog() {
+    if (!els.driverDialog || state.driverDialogBusy) return;
+    if (typeof els.driverDialog.close === 'function' && els.driverDialog.open) {
+      els.driverDialog.close();
+    } else {
+      els.driverDialog.removeAttribute('open');
+    }
+    state.driverDialogMode = '';
+    state.driverDialogDriverId = '';
+    setDriverDialogError('');
+  }
+
+  function openDriverDialog(mode, driverId) {
+    if (!els.driverDialog || state.driverDialogBusy) return;
+    const driver = state.drivers.find((item) => item.id === driverId);
+    if (!driver) return;
+    const editing = mode === 'edit';
+    state.driverDialogMode = editing ? 'edit' : 'delete';
+    state.driverDialogDriverId = driver.id;
+    state.driverDialogBusy = false;
+    setDriverDialogError('');
+    if (els.driverDialogKicker) els.driverDialogKicker.textContent = editing ? 'Edit driver' : 'Remove driver';
+    if (els.driverDialogTitle) els.driverDialogTitle.textContent = editing ? 'Edit driver' : 'Remove driver';
+    if (els.driverEditFields) els.driverEditFields.hidden = !editing;
+    if (els.driverDeleteCopy) els.driverDeleteCopy.hidden = editing;
+    if (els.driverDialogSave) els.driverDialogSave.hidden = !editing;
+    if (els.driverDialogDelete) els.driverDialogDelete.hidden = editing;
+    if (els.driverDeleteName) els.driverDeleteName.textContent = driver.name || 'this driver';
+    if (els.driverEditName) els.driverEditName.value = driver.name || '';
+    if (els.driverEditPlate) els.driverEditPlate.value = driver.busPlateNumber || '';
+    if (els.driverEditEmail) els.driverEditEmail.textContent = driver.email || 'No email on file';
+    updateDriverDialogBusy();
+    if (typeof els.driverDialog.showModal === 'function') {
+      if (!els.driverDialog.open) els.driverDialog.showModal();
+    } else {
+      els.driverDialog.setAttribute('open', '');
+    }
+    if (editing && els.driverEditName) window.setTimeout(() => els.driverEditName.focus(), 30);
+  }
+
+  async function handleDriverEditSubmit(event) {
+    event.preventDefault();
+    if (state.driverDialogBusy || state.driverDialogMode !== 'edit' || !Backend) return;
+    const driverId = state.driverDialogDriverId;
+    const driver = state.drivers.find((item) => item.id === driverId);
+    if (!driver) return;
+    const name = normalizeName(els.driverEditName ? els.driverEditName.value : '');
+    if (name.length < 2 || name.length > 60) {
+      setDriverDialogError('Enter a driver name (2–60 characters).');
+      if (els.driverEditName) els.driverEditName.focus();
+      return;
+    }
+    const plate = normalizePlateValue(els.driverEditPlate ? els.driverEditPlate.value : '');
+    if (plate && (plate.length < 4 || plate.length > 15)) {
+      setDriverDialogError('Plate number must be 4–15 characters.');
+      if (els.driverEditPlate) els.driverEditPlate.focus();
+      return;
+    }
+    state.driverDialogBusy = true;
+    updateDriverDialogBusy();
+    setDriverDialogError('');
+    let updatedName = '';
+    try {
+      const updated = await Backend.updateAgencyDriver(driverId, {
+        name,
+        busPlateNumber: plate || null
+      });
+      if (!state.user || state.user.role !== 'admin') return;
+      const merged = normalizeDriverRequest({
+        ...driver,
+        ...(updated && typeof updated === 'object' ? updated : {}),
+        name: updated && updated.name ? updated.name : name,
+        busPlateNumber: Object.prototype.hasOwnProperty.call(updated || {}, 'busPlateNumber')
+          ? updated.busPlateNumber
+          : (plate || null)
+      });
+      state.drivers = state.drivers.map((item) => (item.id === driverId ? merged : item));
+      state.driversFetchedAt = Date.now();
+      updatedName = merged.name;
+    } catch (error) {
+      if (isAuthError(error)) {
+        window.location.replace(LOGIN_URL);
+        return;
+      }
+      setDriverDialogError((error && error.message) || 'Could not update this driver. Please try again.');
+      return;
+    } finally {
+      state.driverDialogBusy = false;
+      updateDriverDialogBusy();
+      if (state.ready) renderDrivers();
+    }
+    closeDriverDialog();
+    setDriversFeedback('success', `Updated ${updatedName}.`);
+  }
+
+  async function handleDriverDeleteConfirm() {
+    if (state.driverDialogBusy || state.driverDialogMode !== 'delete' || !Backend) return;
+    const driverId = state.driverDialogDriverId;
+    const driver = state.drivers.find((item) => item.id === driverId);
+    if (!driver) return;
+    const removedName = driver.name || 'Driver';
+    state.driverDialogBusy = true;
+    updateDriverDialogBusy();
+    setDriverDialogError('');
+    try {
+      await Backend.deleteAgencyDriver(driverId);
+      if (!state.user || state.user.role !== 'admin') return;
+      state.drivers = state.drivers.filter((item) => item.id !== driverId);
+      state.driversFetchedAt = Date.now();
+    } catch (error) {
+      if (isAuthError(error)) {
+        window.location.replace(LOGIN_URL);
+        return;
+      }
+      if (error && error.code === 'DRIVER_NOT_FOUND') loadDrivers({ force: true, silent: true });
+      setDriverDialogError((error && error.message) || 'Could not remove this driver. Please try again.');
+      return;
+    } finally {
+      state.driverDialogBusy = false;
+      updateDriverDialogBusy();
+      if (state.ready) renderDrivers();
+    }
+    closeDriverDialog();
+    setDriversFeedback('success', `Removed ${removedName} from your agency.`);
   }
 
   function renderDrivers() {
@@ -431,7 +599,7 @@
     if (els.driversCardSubtitle) {
       els.driversCardSubtitle.textContent = hasAgency
         ? `Drivers linked to ${state.user.agencyName}.`
-        : 'Save your agency name to start reviewing driver requests.';
+        : 'Save your agency name to add drivers.';
     }
 
     if (els.driversRefresh) {
@@ -454,24 +622,26 @@
     const showEmpty = !showLoading && (hasLoadError || (state.driversLoaded && !drivers.length));
     if (els.driversEmpty) els.driversEmpty.hidden = !showEmpty;
     if (els.driversEmptyTitle) {
-      if (hasLoadError) els.driversEmptyTitle.textContent = 'Could not load driver requests';
+      if (hasLoadError) els.driversEmptyTitle.textContent = 'Could not load drivers';
       else if (!hasAgency) els.driversEmptyTitle.textContent = 'Set up your agency first';
-      else els.driversEmptyTitle.textContent = 'No driver requests yet';
+      else els.driversEmptyTitle.textContent = 'No drivers yet';
     }
     if (els.driversEmptyText) {
       if (hasLoadError) {
         els.driversEmptyText.textContent = state.driversError || 'Check your connection and press Refresh to try again.';
       } else if (!hasAgency) {
-        els.driversEmptyText.textContent = 'Save your transportation agency name in Agency setup. Drivers can then choose your agency and request approval.';
+        els.driversEmptyText.textContent = 'Save your agency name in Agency setup to receive drivers.';
       } else {
-        els.driversEmptyText.textContent = `Drivers who select ${state.user.agencyName} will appear here for approval.`;
+        els.driversEmptyText.textContent = `Drivers who select ${state.user.agencyName} will appear here.`;
       }
     }
 
+    if (els.driversTableWrap) els.driversTableWrap.hidden = !drivers.length;
     if (!els.driversList) return;
     els.driversList.hidden = !drivers.length;
     const renderKey = JSON.stringify({
       reviewing: state.reviewingKey,
+      dialogBusy: state.driverDialogBusy,
       list: drivers.map((driver) => [
         driver.id,
         driver.name,
@@ -486,7 +656,7 @@
     if (renderKey === state.driversRenderKey) return;
     state.driversRenderKey = renderKey;
     const fragment = document.createDocumentFragment();
-    drivers.forEach((driver) => fragment.appendChild(buildDriverCard(driver)));
+    drivers.forEach((driver) => fragment.appendChild(buildDriverRow(driver)));
     els.driversList.replaceChildren(fragment);
   }
 
@@ -542,11 +712,11 @@
       state.driversFetchedAt = Date.now();
       const name = merged.name || driver.name;
       if (decision === 'approved') {
-        setDriversFeedback('success', `Approved ${name}. They can now switch ON TRAVEL.`);
+        setDriversFeedback('success', `Approved ${name}.`);
       } else if (wasApproved) {
-        setDriversFeedback('success', `Revoked approval for ${name}. Their ON TRAVEL was stopped if active.`);
+        setDriversFeedback('success', `Revoked approval for ${name}.`);
       } else {
-        setDriversFeedback('success', `Rejected ${name}. They can request approval again or choose another agency.`);
+        setDriversFeedback('success', `Rejected ${name}.`);
       }
     } catch (error) {
       if (isAuthError(error)) {
@@ -835,7 +1005,39 @@
     els.driversList.addEventListener('click', (event) => {
       const button = event.target.closest('[data-driver-action]');
       if (!button || button.disabled) return;
-      handleDriverReview(button.dataset.driverId, button.dataset.driverAction);
+      const action = button.dataset.driverAction;
+      if (action === 'approved') {
+        handleDriverReview(button.dataset.driverId, 'approved');
+      } else if (action === 'edit' || action === 'delete') {
+        openDriverDialog(action, button.dataset.driverId);
+      }
+    });
+  }
+
+  if (els.driverEditForm) {
+    els.driverEditForm.addEventListener('submit', handleDriverEditSubmit);
+  }
+  if (els.driverDialogDelete) {
+    els.driverDialogDelete.addEventListener('click', handleDriverDeleteConfirm);
+  }
+  if (els.driverDialogCancel) {
+    els.driverDialogCancel.addEventListener('click', closeDriverDialog);
+  }
+  if (els.driverDialogClose) {
+    els.driverDialogClose.addEventListener('click', closeDriverDialog);
+  }
+  if (els.driverDialog) {
+    els.driverDialog.addEventListener('cancel', (event) => {
+      if (state.driverDialogBusy) event.preventDefault();
+    });
+    els.driverDialog.addEventListener('close', () => {
+      if (state.driverDialogBusy) return;
+      state.driverDialogMode = '';
+      state.driverDialogDriverId = '';
+      setDriverDialogError('');
+    });
+    els.driverDialog.addEventListener('click', (event) => {
+      if (event.target === els.driverDialog) closeDriverDialog();
     });
   }
 

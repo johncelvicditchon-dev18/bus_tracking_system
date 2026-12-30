@@ -2096,7 +2096,9 @@
       previous.agencyName !== fresh.agencyName ||
       previous.agencyApprovalStatus !== fresh.agencyApprovalStatus ||
       previous.agencyRequestedAt !== fresh.agencyRequestedAt ||
-      previous.agencyReviewedAt !== fresh.agencyReviewedAt;
+      previous.agencyReviewedAt !== fresh.agencyReviewedAt ||
+      (previous.name || '') !== (fresh.name || '') ||
+      (previous.busPlateNumber || null) !== (fresh.busPlateNumber || null);
     if (!changed) return;
     state.user = { ...previous, ...fresh };
     if (state.agencyDraftId === (previous.agencyId || '') || !state.agencyDraftId) {

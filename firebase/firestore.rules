@@ -12,9 +12,29 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
 
-    // User profile documents: a signed-in user can only read/write their own.
+    function isAgencyAdminForDriver(driverUid) {
+      return isAdmin()
+        && exists(/databases/$(database)/documents/agencyDrivers/$(driverUid))
+        && get(/databases/$(database)/documents/agencyDrivers/$(driverUid)).data.agencyId == request.auth.uid;
+    }
+
+    // User profile documents: a signed-in user can read/write their own. The
+    // administrator of a linked driver's agency may update only the driver's
+    // display name, plate number, and timestamp.
     match /users/{uid} {
-      allow read, write: if signedIn() && request.auth.uid == uid;
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create, delete: if signedIn() && request.auth.uid == uid;
+      allow update: if signedIn() && (
+        request.auth.uid == uid
+        || (
+          isAgencyAdminForDriver(uid)
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.email == resource.data.email
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'busPlateNumber', 'updatedAt'
+          ])
+        )
+      );
     }
 
     // Transportation agencies created by administrator accounts. Signed-in
@@ -89,13 +109,16 @@ service cloud.firestore {
             || (
               request.resource.data.status == resource.data.status
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-                'agencyName', 'agencyLogo', 'updatedAt'
+                'driverName', 'plateNumber', 'agencyName', 'agencyLogo', 'updatedAt'
               ])
             )
           )
         )
       );
-      allow delete: if signedIn() && request.auth.uid == driverUid;
+      allow delete: if signedIn() && (
+        request.auth.uid == driverUid
+        || (isAdmin() && resource != null && resource.data.agencyId == request.auth.uid)
+      );
     }
 
     // Bus plate reservations: drivers claim a plate atomically; only the owner
@@ -103,18 +126,42 @@ service cloud.firestore {
     match /plates/{plate} {
       allow read: if signedIn();
       allow create: if signedIn()
-        && request.resource.data.uid == request.auth.uid;
+        && request.resource.data.uid is string
+        && request.resource.data.uid.size() > 0
+        && (
+          request.resource.data.uid == request.auth.uid
+          || isAgencyAdminForDriver(request.resource.data.uid)
+        );
       allow update: if signedIn()
-        && resource.data.uid == request.auth.uid
-        && request.resource.data.uid == request.auth.uid;
-      allow delete: if signedIn()
-        && resource.data.uid == request.auth.uid;
+        && request.resource.data.uid is string
+        && (
+          (resource.data.uid == request.auth.uid && request.resource.data.uid == request.auth.uid)
+          || (
+            isAgencyAdminForDriver(resource.data.uid)
+            && request.resource.data.uid == resource.data.uid
+          )
+        );
+      allow delete: if signedIn() && (
+        resource.data.uid == request.auth.uid
+        || isAgencyAdminForDriver(resource.data.uid)
+      );
     }
 
     // Public driver directory used by passengers for ON/OFF TRAVEL status.
+    // A linked agency administrator may only update the driver's display name,
+    // plate number, and timestamp.
     match /drivers/{uid} {
       allow read: if signedIn();
-      allow write: if signedIn() && request.auth.uid == uid;
+      allow create, delete: if signedIn() && request.auth.uid == uid;
+      allow update: if signedIn() && (
+        request.auth.uid == uid
+        || (
+          isAgencyAdminForDriver(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'driverName', 'plateNumber', 'updatedAt'
+          ])
+        )
+      );
     }
   }
 }

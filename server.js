@@ -702,6 +702,88 @@ async function handleApi(req, res, pathname) {
     return sendJson(res, 200, { driver: publicDriverApplication(driver) });
   }
 
+  if (method === 'POST' && pathname === '/api/admin/drivers/update') {
+    const admin = requireAdmin(req);
+    const body = await readJsonBody(req);
+    const driverId = String(body.driverId || '').trim();
+    if (!driverId) {
+      throw new HttpError(400, 'Choose a driver to edit.', 'INVALID_DRIVER');
+    }
+    if (!admin.agencyName) {
+      throw new HttpError(409, 'Save your transportation agency name before updating driver details.', 'AGENCY_PROFILE_REQUIRED');
+    }
+    const driver = db.users.find((item) => item.id === driverId && item.role === 'driver' && item.agencyId === admin.id);
+    if (!driver) {
+      throw new HttpError(404, 'Driver request not found for your agency.', 'DRIVER_NOT_FOUND');
+    }
+    const name = validateName(body.name);
+    const hasPlate = Object.prototype.hasOwnProperty.call(body, 'busPlateNumber');
+    const previousPlate = driver.busPlateNumber || null;
+    let nextPlate = previousPlate;
+    if (hasPlate) {
+      const rawPlate = body.busPlateNumber;
+      nextPlate = rawPlate === null || rawPlate === undefined || String(rawPlate).trim() === ''
+        ? null
+        : validatePlateNumber(rawPlate);
+    }
+    const plateChanged = nextPlate !== previousPlate;
+    if (plateChanged && driver.travelActive) {
+      throw new HttpError(409, "Switch OFF TRAVEL before changing this driver's bus plate number.", 'TRAVEL_ACTIVE');
+    }
+    if (plateChanged && nextPlate && db.users.some((item) => item.role === 'driver' && item.id !== driver.id && item.busPlateNumber === nextPlate)) {
+      throw new HttpError(409, 'That bus plate number is already registered to another driver.', 'PLATE_TAKEN');
+    }
+    driver.name = name;
+    driver.busPlateNumber = nextPlate;
+    driver.updatedAt = Date.now();
+    let liveBusChanged = false;
+    const bus = db.buses[driver.id];
+    if (bus) {
+      if (bus.driverName !== name) {
+        bus.driverName = name;
+        if (bus.active) liveBusChanged = true;
+      }
+      if (bus.plateNumber !== nextPlate) bus.plateNumber = nextPlate;
+    }
+    saveDb();
+    if (liveBusChanged) broadcastBuses();
+    return sendJson(res, 200, { driver: publicDriverApplication(driver) });
+  }
+
+  if (method === 'POST' && pathname === '/api/admin/drivers/delete') {
+    const admin = requireAdmin(req);
+    const body = await readJsonBody(req);
+    const driverId = String(body.driverId || '').trim();
+    if (!driverId) {
+      throw new HttpError(400, 'Choose a driver to remove.', 'INVALID_DRIVER');
+    }
+    const driver = db.users.find((item) => item.id === driverId && item.role === 'driver' && item.agencyId === admin.id);
+    if (!driver) {
+      throw new HttpError(404, 'Driver request not found for your agency.', 'DRIVER_NOT_FOUND');
+    }
+    const now = Date.now();
+    let endedTravel = false;
+    if (driver.travelActive) {
+      driver.travelActive = false;
+      const bus = db.buses[driver.id];
+      if (bus) {
+        bus.active = false;
+        bus.updatedAt = now;
+      }
+      endedTravel = true;
+    }
+    driver.agencyId = null;
+    driver.agencyName = null;
+    driver.agencyLogo = null;
+    driver.agencyApprovalStatus = 'none';
+    driver.agencyRequestedAt = null;
+    driver.agencyReviewedAt = null;
+    driver.updatedAt = now;
+    saveDb();
+    if (endedTravel) broadcastBuses();
+    return sendJson(res, 200, { driver: { ...publicDriverApplication(driver), removed: true } });
+  }
+
   if (method === 'GET' && pathname === '/api/buses') {
     return sendJson(res, 200, { buses: listActiveBuses() });
   }

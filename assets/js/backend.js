@@ -1323,6 +1323,108 @@
       return publicDriverApplication(id, { ...existing, ...patch });
     },
 
+    async updateAgencyDriver(driverId, payload) {
+      const instance = await loadFirebase();
+      const user = requireFirebaseUser(instance);
+      let profile;
+      try {
+        profile = await ensureProfile(instance, user);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      if (profile.role !== 'admin') throw makeError('Only administrator accounts can update drivers.', 403, 'FORBIDDEN');
+      const id = String(driverId || '').trim();
+      if (!id) throw makeError('Choose a driver to edit.', 400, 'INVALID_DRIVER');
+      if (!profile.agencyName) {
+        throw makeError('Save your transportation agency name before updating driver details.', 409, 'AGENCY_PROFILE_REQUIRED');
+      }
+      const ref = firestoreDoc(instance, 'agencyDrivers', id);
+      let snapshot;
+      try {
+        snapshot = await instance.fsMod.getDoc(ref);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      if (!snapshot.exists() || !snapshot.data() || snapshot.data().agencyId !== user.uid) {
+        throw makeError('Driver request not found for your agency.', 404, 'DRIVER_NOT_FOUND');
+      }
+      const existing = snapshot.data();
+      const name = validateName(payload && payload.name);
+      const hasPlate = Boolean(payload && Object.prototype.hasOwnProperty.call(payload, 'busPlateNumber'));
+      const previousPlate = existing.plateNumber ? String(existing.plateNumber) : null;
+      let nextPlate = previousPlate;
+      if (hasPlate) {
+        const rawPlate = payload.busPlateNumber;
+        nextPlate = rawPlate === null || rawPlate === undefined || String(rawPlate).trim() === ''
+          ? null
+          : validatePlateNumber(rawPlate);
+      }
+      const plateChanged = nextPlate !== previousPlate;
+      if (plateChanged && existing.travelActive === true) {
+        throw makeError("Switch OFF TRAVEL before changing this driver's bus plate number.", 409, 'TRAVEL_ACTIVE');
+      }
+      if (plateChanged && nextPlate) {
+        let reserved = false;
+        try {
+          reserved = await reserveFirebasePlate(instance, nextPlate, id);
+        } catch (error) {
+          throw firebaseError(error);
+        }
+        if (!reserved) {
+          throw makeError('That bus plate number is already registered to another driver.', 409, 'PLATE_TAKEN');
+        }
+      }
+      const now = fbNow();
+      const patch = { driverName: name, plateNumber: nextPlate, updatedAt: now };
+      try {
+        await Promise.all([
+          instance.fsMod.setDoc(firestoreDoc(instance, 'users', id), {
+            name,
+            busPlateNumber: nextPlate,
+            updatedAt: now
+          }, { merge: true }),
+          instance.fsMod.setDoc(firestoreDoc(instance, 'drivers', id), patch, { merge: true }),
+          instance.fsMod.setDoc(ref, patch, { merge: true })
+        ]);
+      } catch (error) {
+        if (plateChanged && nextPlate) await releaseFirebasePlate(instance, nextPlate, id);
+        throw firebaseError(error);
+      }
+      if (plateChanged && previousPlate) await releaseFirebasePlate(instance, previousPlate, id);
+      return publicDriverApplication(id, { ...existing, ...patch });
+    },
+
+    async deleteAgencyDriver(driverId) {
+      const instance = await loadFirebase();
+      const user = requireFirebaseUser(instance);
+      let profile;
+      try {
+        profile = await ensureProfile(instance, user);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      if (profile.role !== 'admin') throw makeError('Only administrator accounts can remove drivers.', 403, 'FORBIDDEN');
+      const id = String(driverId || '').trim();
+      if (!id) throw makeError('Choose a driver to remove.', 400, 'INVALID_DRIVER');
+      const ref = firestoreDoc(instance, 'agencyDrivers', id);
+      let snapshot;
+      try {
+        snapshot = await instance.fsMod.getDoc(ref);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      if (!snapshot.exists() || !snapshot.data() || snapshot.data().agencyId !== user.uid) {
+        throw makeError('Driver request not found for your agency.', 404, 'DRIVER_NOT_FOUND');
+      }
+      const existing = snapshot.data();
+      try {
+        await instance.fsMod.deleteDoc(ref);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      return { ...publicDriverApplication(id, existing), removed: true };
+    },
+
     async setTravel(active, location) {
       const instance = await loadFirebase();
       const user = requireFirebaseUser(instance);
@@ -1686,6 +1788,24 @@
       const data = await request('/admin/drivers/approval', {
         method: 'POST',
         body: { driverId, decision }
+      });
+      return data.driver;
+    },
+    async updateAgencyDriver(driverId, payload) {
+      const body = { driverId, name: payload && payload.name };
+      if (payload && Object.prototype.hasOwnProperty.call(payload, 'busPlateNumber')) {
+        body.busPlateNumber = payload.busPlateNumber;
+      }
+      const data = await request('/admin/drivers/update', {
+        method: 'POST',
+        body
+      });
+      return data.driver;
+    },
+    async deleteAgencyDriver(driverId) {
+      const data = await request('/admin/drivers/delete', {
+        method: 'POST',
+        body: { driverId }
       });
       return data.driver;
     },
@@ -2260,6 +2380,92 @@
       notifyLocal();
       return localDriverApplication(driver);
     },
+    async updateAgencyDriver(driverId, payload) {
+      const user = currentLocalUser();
+      if (!user) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
+      if (user.role !== 'admin') throw makeError('Only administrator accounts can update drivers.', 403, 'FORBIDDEN');
+      const id = String(driverId || '').trim();
+      if (!id) throw makeError('Choose a driver to edit.', 400, 'INVALID_DRIVER');
+      const buses = localBusesFresh();
+      const users = readUsers();
+      const admin = users.find((item) => item.id === user.id && item.role === 'admin');
+      if (!admin) throw makeError('Only administrator accounts can update drivers.', 403, 'FORBIDDEN');
+      if (!admin.agencyName) {
+        throw makeError('Save your transportation agency name before updating driver details.', 409, 'AGENCY_PROFILE_REQUIRED');
+      }
+      const driver = users.find((item) => item.id === id && item.role === 'driver' && item.agencyId === admin.id);
+      if (!driver) throw makeError('Driver request not found for your agency.', 404, 'DRIVER_NOT_FOUND');
+      const name = validateName(payload && payload.name);
+      const hasPlate = Boolean(payload && Object.prototype.hasOwnProperty.call(payload, 'busPlateNumber'));
+      const previousPlate = driver.busPlateNumber || null;
+      let nextPlate = previousPlate;
+      if (hasPlate) {
+        const rawPlate = payload.busPlateNumber;
+        nextPlate = rawPlate === null || rawPlate === undefined || String(rawPlate).trim() === ''
+          ? null
+          : validatePlateNumber(rawPlate);
+      }
+      const plateChanged = nextPlate !== previousPlate;
+      if (plateChanged && driver.travelActive) {
+        throw makeError("Switch OFF TRAVEL before changing this driver's bus plate number.", 409, 'TRAVEL_ACTIVE');
+      }
+      if (plateChanged && nextPlate && users.some((item) => item.role === 'driver' && item.id !== driver.id && item.busPlateNumber === nextPlate)) {
+        throw makeError('That bus plate number is already registered to another driver.', 409, 'PLATE_TAKEN');
+      }
+      driver.name = name;
+      driver.busPlateNumber = nextPlate;
+      driver.updatedAt = Date.now();
+      writeUsers(users);
+      const bus = buses[driver.id];
+      if (bus) {
+        let busChanged = false;
+        if (bus.driverName !== name) {
+          bus.driverName = name;
+          busChanged = true;
+        }
+        if (bus.plateNumber !== nextPlate) {
+          bus.plateNumber = nextPlate;
+          busChanged = true;
+        }
+        if (busChanged) saveLocalBuses(buses);
+      }
+      notifyLocal();
+      return localDriverApplication(driver);
+    },
+    async deleteAgencyDriver(driverId) {
+      const user = currentLocalUser();
+      if (!user) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
+      if (user.role !== 'admin') throw makeError('Only administrator accounts can remove drivers.', 403, 'FORBIDDEN');
+      const id = String(driverId || '').trim();
+      if (!id) throw makeError('Choose a driver to remove.', 400, 'INVALID_DRIVER');
+      const buses = localBusesFresh();
+      const users = readUsers();
+      const admin = users.find((item) => item.id === user.id && item.role === 'admin');
+      if (!admin) throw makeError('Only administrator accounts can remove drivers.', 403, 'FORBIDDEN');
+      const driver = users.find((item) => item.id === id && item.role === 'driver' && item.agencyId === admin.id);
+      if (!driver) throw makeError('Driver request not found for your agency.', 404, 'DRIVER_NOT_FOUND');
+      const now = Date.now();
+      let endedTravel = false;
+      if (driver.travelActive) {
+        driver.travelActive = false;
+        if (buses[driver.id]) {
+          buses[driver.id].active = false;
+          buses[driver.id].updatedAt = now;
+        }
+        endedTravel = true;
+      }
+      driver.agencyId = null;
+      driver.agencyName = null;
+      driver.agencyLogo = null;
+      driver.agencyApprovalStatus = 'none';
+      driver.agencyRequestedAt = null;
+      driver.agencyReviewedAt = null;
+      driver.updatedAt = now;
+      writeUsers(users);
+      if (endedTravel) saveLocalBuses(buses);
+      notifyLocal();
+      return { ...localDriverApplication(driver), removed: true };
+    },
     async setTravel(active, location) {
       const user = currentLocalUser();
       if (!user) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
@@ -2423,6 +2629,8 @@
     setDriverAgency: (...args) => active().setDriverAgency(...args),
     getAgencyDrivers: (...args) => active().getAgencyDrivers(...args),
     reviewDriverAgency: (...args) => active().reviewDriverAgency(...args),
+    updateAgencyDriver: (...args) => active().updateAgencyDriver(...args),
+    deleteAgencyDriver: (...args) => active().deleteAgencyDriver(...args),
     setTravel: (...args) => active().setTravel(...args),
     sendLocation: (...args) => active().sendLocation(...args),
     getBuses: (...args) => active().getBuses(...args),

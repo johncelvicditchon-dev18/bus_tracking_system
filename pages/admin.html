@@ -21,12 +21,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/styles.css?v=38">
-  <link rel="stylesheet" href="../assets/css/auth.css?v=38">
-  <link rel="stylesheet" href="../assets/css/admin.css?v=38">
+  <link rel="stylesheet" href="../assets/css/styles.css?v=39">
+  <link rel="stylesheet" href="../assets/css/auth.css?v=39">
+  <link rel="stylesheet" href="../assets/css/admin.css?v=39">
   <script src="../assets/js/firebase-config.js" defer></script>
-  <script src="../assets/js/backend.js?v=38" defer></script>
-  <script src="../assets/js/admin.js?v=38" defer></script>
+  <script src="../assets/js/backend.js?v=39" defer></script>
+  <script src="../assets/js/admin.js?v=39" defer></script>
   <script src="../assets/js/pwa.js" defer></script>
 </head>
 <body class="auth-page admin-page" data-auth-page="admin">
@@ -106,7 +106,7 @@
       <div class="admin-sidebar-card">
         <span class="admin-sidebar-card-icon" aria-hidden="true"><svg class="icon"><use href="#i-lock"></use></svg></span>
         <strong>Administrator access</strong>
-        <p>This workspace is for managing your transportation agency profile and approving drivers. Live map tools are reserved for passenger and driver accounts.</p>
+        <p>Manage your agency profile and driver approvals. Live map tools are for passenger and driver accounts.</p>
       </div>
 
       <p class="admin-sidebar-foot"><span class="live-dot" aria-hidden="true"></span> Secure administrator workspace</p>
@@ -167,7 +167,7 @@
             <div class="admin-hero-copy">
               <p class="admin-eyebrow"><span class="live-dot" aria-hidden="true"></span> Administrator workspace</p>
               <h1 id="admin-title">Manage your <em>transportation agency</em></h1>
-              <p>Keep your agency name and logo up to date and approve drivers who select your agency. Drivers cannot switch ON TRAVEL until your agency approves them.</p>
+              <p>Manage your agency profile and approve drivers who select your agency.</p>
               <div class="admin-hero-actions">
                 <a class="admin-btn admin-btn--primary" href="#agency-setup">
                   <span>Edit agency setup</span>
@@ -349,8 +349,8 @@
             <div class="admin-section-head">
               <div>
                 <p class="admin-section-kicker">Driver approvals</p>
-                <h2 id="drivers-section-title">Driver approval requests</h2>
-                <p>Approve drivers who selected your agency before they can switch ON TRAVEL.</p>
+                <h2 id="drivers-section-title">Drivers</h2>
+                <p>Manage drivers linked to your agency.</p>
               </div>
               <span class="admin-section-chip admin-section-chip--amber" id="drivers-section-chip">
                 <svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg>
@@ -364,10 +364,10 @@
                   <svg class="icon"><use href="#i-users"></use></svg>
                 </span>
                 <div class="admin-card-head-copy">
-                  <h2 id="drivers-card-title">Drivers for your agency</h2>
-                  <p id="drivers-card-subtitle">Review requests and manage who can switch ON TRAVEL.</p>
+                  <h2 id="drivers-card-title">Driver list</h2>
+                  <p id="drivers-card-subtitle">Drivers linked to your agency.</p>
                 </div>
-                <button type="button" id="drivers-refresh" class="admin-refresh-btn" aria-label="Refresh driver requests">
+                <button type="button" id="drivers-refresh" class="admin-refresh-btn" aria-label="Refresh drivers">
                   <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
                   <span>Refresh</span>
                 </button>
@@ -375,23 +375,35 @@
 
               <div id="drivers-agency-note" class="admin-inline-note" role="status" hidden>
                 <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
-                <span>Save your transportation agency name in <a href="#agency-setup">Agency setup</a> before approving drivers.</span>
+                <span>Save your agency name in <a href="#agency-setup">Agency setup</a> first.</span>
               </div>
 
               <p id="drivers-feedback" class="drivers-feedback" role="status" aria-live="polite" hidden></p>
 
               <div id="drivers-loading" class="drivers-loading" role="status" hidden>
                 <span class="spinner" aria-hidden="true"></span>
-                <span>Loading driver requests…</span>
+                <span>Loading drivers…</span>
               </div>
 
               <div id="drivers-empty" class="drivers-empty" hidden>
                 <span class="drivers-empty-icon" aria-hidden="true"><svg class="icon"><use href="#i-users"></use></svg></span>
-                <strong id="drivers-empty-title">No driver requests yet</strong>
-                <p id="drivers-empty-text">Drivers who choose your agency will appear here for approval.</p>
+                <strong id="drivers-empty-title">No drivers yet</strong>
+                <p id="drivers-empty-text">Drivers who select your agency will appear here.</p>
               </div>
 
-              <div id="drivers-list" class="drivers-list" aria-live="polite"></div>
+              <div id="drivers-table-wrap" class="drivers-table-wrap" hidden>
+                <table class="drivers-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">PLATE NUMBER</th>
+                      <th scope="col">DRIVER NAME</th>
+                      <th scope="col">GMAIL ACCOUNT</th>
+                      <th scope="col">ACTION</th>
+                    </tr>
+                  </thead>
+                  <tbody id="drivers-list" class="drivers-list" aria-live="polite"></tbody>
+                </table>
+              </div>
             </section>
           </section>
 
@@ -459,7 +471,7 @@
                     <span class="admin-access-icon admin-access-icon--ok" aria-hidden="true"><svg class="icon"><use href="#i-users"></use></svg></span>
                     <div>
                       <strong>Driver approvals</strong>
-                      <span>Approve or revoke drivers linked to your transportation agency.</span>
+                      <span>Approve, edit, or remove drivers linked to your transportation agency.</span>
                     </div>
                   </li>
                   <li>
@@ -502,6 +514,45 @@
       </main>
     </div>
   </div>
+
+  <dialog id="driver-dialog" class="admin-dialog" aria-labelledby="driver-dialog-title">
+    <form id="driver-edit-form" class="admin-dialog-form" novalidate>
+      <div class="admin-dialog-head">
+        <div>
+          <p class="admin-dialog-kicker" id="driver-dialog-kicker">Edit driver</p>
+          <h2 id="driver-dialog-title">Edit driver</h2>
+        </div>
+        <button type="button" class="admin-dialog-close" id="driver-dialog-close" aria-label="Close dialog">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+
+      <div id="driver-edit-fields" class="admin-dialog-fields">
+        <div class="admin-dialog-field">
+          <label for="driver-edit-name">Driver name</label>
+          <input id="driver-edit-name" name="driverName" type="text" autocomplete="off" maxlength="60" placeholder="Driver full name" required>
+        </div>
+        <div class="admin-dialog-field">
+          <label for="driver-edit-plate">Plate number</label>
+          <input id="driver-edit-plate" name="busPlateNumber" type="text" autocomplete="off" maxlength="15" placeholder="e.g. ABC 1234">
+        </div>
+        <div class="admin-dialog-readonly">
+          <span>Gmail account</span>
+          <strong id="driver-edit-email">—</strong>
+          <small>Sign-in email cannot be changed here.</small>
+        </div>
+      </div>
+
+      <p id="driver-delete-copy" class="admin-dialog-message" hidden>Remove <strong id="driver-delete-name">this driver</strong> from your agency? Their ON TRAVEL will stop and they will need to request approval again.</p>
+      <p id="driver-dialog-error" class="admin-dialog-error" role="alert" hidden></p>
+
+      <div class="admin-dialog-actions">
+        <button type="button" class="admin-dialog-btn" id="driver-dialog-cancel">Cancel</button>
+        <button type="submit" class="admin-dialog-btn admin-dialog-btn--primary" id="driver-dialog-save">Save changes</button>
+        <button type="button" class="admin-dialog-btn admin-dialog-btn--danger" id="driver-dialog-delete" hidden>DELETE</button>
+      </div>
+    </form>
+  </dialog>
 
   <noscript>
     <div class="fatal-message">Waypoint Maps needs JavaScript enabled to open the administrator dashboard.</div>
