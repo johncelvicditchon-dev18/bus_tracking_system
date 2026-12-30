@@ -1564,7 +1564,8 @@
         ));
         const members = [];
         snapshot.forEach((docSnap) => {
-          if (docSnap.id === user.uid) return; // never list the signed-in admin themselves
+          // Every administrator of the agency is listed; the signed-in
+          // account's own row is disabled in the dashboard.
           members.push(publicAdminMember(docSnap.id, docSnap.data(), agencyId));
         });
         return members;
@@ -2868,7 +2869,7 @@
       if (user.role !== 'admin') throw makeError('Only administrator accounts can view agency members.', 403, 'FORBIDDEN');
       const agencyId = adminAgencyId(user);
       return readUsers()
-        .filter((item) => item.role === 'admin' && item.agencyId === agencyId && item.id !== user.id)
+        .filter((item) => item.role === 'admin' && item.agencyId === agencyId)
         .map((item) => localAdminMember(item, agencyId));
     },
     async reviewAgencyAdmin(memberId, decision) {

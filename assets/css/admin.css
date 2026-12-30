@@ -2590,6 +2590,12 @@ button.admin-account-avatar:focus-visible {
   white-space: nowrap;
 }
 
+.admin-self-badge {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+  color: #047857;
+}
+
 /* Agency setup — approved member counts */
 
 .admin-card--agency .admin-summary {

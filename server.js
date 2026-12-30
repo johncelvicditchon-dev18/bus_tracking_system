@@ -864,7 +864,7 @@ async function handleApi(req, res, pathname) {
     const admin = requireAdmin(req);
     const agencyId = adminAgencyId(admin);
     const members = db.users
-      .filter((item) => item.role === 'admin' && item.agencyId === agencyId && item.id !== admin.id)
+      .filter((item) => item.role === 'admin' && item.agencyId === agencyId)
       .map((item) => publicAdminMember(item, agencyId))
       .sort((a, b) => {
         const aPending = a.agencyApprovalStatus === 'pending' ? 0 : 1;

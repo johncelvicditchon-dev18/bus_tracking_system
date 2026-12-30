@@ -989,6 +989,7 @@
 
   function buildMemberRow(member) {
     const status = normalizeDriverStatus(member.agencyApprovalStatus);
+    const isSelf = Boolean(state.user) && member.id === state.user.id;
     const row = createElement('tr', 'driver-request');
     row.dataset.memberId = member.id;
     row.dataset.status = status;
@@ -999,6 +1000,9 @@
     nameCell.appendChild(nameText);
     if (member.isOwner) {
       nameCell.appendChild(createElement('span', 'admin-owner-badge', 'OWNER'));
+    }
+    if (isSelf) {
+      nameCell.appendChild(createElement('span', 'admin-owner-badge admin-self-badge', 'YOU'));
     }
 
     const emailCell = createElement('td', 'driver-cell driver-cell--email');
@@ -1027,7 +1031,9 @@
       actions.appendChild(createElement('span', 'driver-empty-value', '—'));
     } else {
       // Every administrator shares the same actions; pending members also
-      // get the approval controls until they are approved.
+      // get the approval controls until they are approved. The signed-in
+      // account's own row stays visible but its actions are disabled.
+      const locked = isSelf || Boolean(state.memberDialogBusy);
       if (status === 'pending') {
         const approveBtn = createElement(
           'button',
@@ -1037,7 +1043,7 @@
         approveBtn.type = 'button';
         approveBtn.dataset.memberAction = 'approved';
         approveBtn.dataset.memberId = member.id;
-        approveBtn.disabled = busy;
+        approveBtn.disabled = busy || locked;
         approveBtn.setAttribute('aria-label', `Approve ${member.name}`);
 
         const declineBtn = createElement(
@@ -1048,7 +1054,7 @@
         declineBtn.type = 'button';
         declineBtn.dataset.memberAction = 'rejected';
         declineBtn.dataset.memberId = member.id;
-        declineBtn.disabled = busy;
+        declineBtn.disabled = busy || locked;
         declineBtn.setAttribute('aria-label', `Decline ${member.name}`);
 
         actions.append(approveBtn, declineBtn);
@@ -1058,14 +1064,14 @@
       editBtn.type = 'button';
       editBtn.dataset.memberAction = 'edit';
       editBtn.dataset.memberId = member.id;
-      editBtn.disabled = busy;
+      editBtn.disabled = busy || locked;
       editBtn.setAttribute('aria-label', `Edit ${member.name}`);
 
       const deleteBtn = createElement('button', 'admin-review-btn is-delete', 'DELETE');
       deleteBtn.type = 'button';
       deleteBtn.dataset.memberAction = 'delete';
       deleteBtn.dataset.memberId = member.id;
-      deleteBtn.disabled = busy;
+      deleteBtn.disabled = busy || locked;
       deleteBtn.setAttribute('aria-label', `Remove ${member.name}`);
 
       actions.append(editBtn, deleteBtn);
