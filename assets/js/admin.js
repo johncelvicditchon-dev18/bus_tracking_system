@@ -1168,9 +1168,7 @@
     const hasWelcome = params.has('welcome');
     if (hasWelcome) {
       stripWelcomeParam();
-      if (user.agencyName) {
-        showWelcome(`Signed in as administrator for ${user.agencyName}.`);
-      } else {
+      if (!user.agencyName) {
         showWelcome('Welcome! Set your transportation agency name and logo.');
       }
     }
