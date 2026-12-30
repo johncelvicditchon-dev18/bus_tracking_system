@@ -434,6 +434,11 @@
     emailText.title = driver.email || '';
     emailCell.appendChild(emailText);
 
+    const travelCell = createElement('td', 'driver-cell driver-cell--travel');
+    travelCell.dataset.travel = driver.travelActive ? 'on' : 'off';
+    const travelBadge = createElement('span', 'admin-travel-status', driver.travelActive ? 'ON TRAVEL' : 'OFF TRAVEL');
+    travelCell.appendChild(travelBadge);
+
     const actionCell = createElement('td', 'driver-cell driver-cell--action');
     const actions = createElement('div', 'driver-request-actions');
     const busy = Boolean(state.reviewingKey) || Boolean(state.driverDialogBusy);
@@ -474,7 +479,7 @@
 
     actions.append(approveBtn, editBtn, deleteBtn);
     actionCell.appendChild(actions);
-    row.append(plateCell, nameCell, emailCell, actionCell);
+    row.append(plateCell, nameCell, emailCell, travelCell, actionCell);
     return row;
   }
 

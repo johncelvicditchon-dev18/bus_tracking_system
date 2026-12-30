@@ -1936,7 +1936,7 @@ button.admin-account-avatar:focus-visible {
 
 .drivers-table {
   width: 100%;
-  min-width: 620px;
+  min-width: 660px;
   border-collapse: collapse;
 }
 
@@ -2045,6 +2045,45 @@ button.admin-account-avatar:focus-visible {
   line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ON TRAVEL / OFF TRAVEL status badge */
+
+.admin-travel-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.admin-travel-status::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.driver-cell--travel[data-travel="on"] .admin-travel-status {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.driver-cell--travel[data-travel="on"] .admin-travel-status::before {
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+  animation: liveBlink 1.8s ease-in-out infinite;
 }
 
 .driver-request-actions {
