@@ -4,12 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta name="theme-color" content="#2563eb">
+  <meta name="theme-color" content="#173a7a">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Waypoint">
-  <meta name="description" content="Waypoint Maps administrator dashboard. Set your transportation agency name and upload your agency logo. Administrators do not use the live map.">
+  <meta name="description" content="Waypoint Maps administrator dashboard. Manage your transportation agency name and logo. Administrators use this dedicated workspace instead of the live map.">
   <title>Administrator dashboard — Waypoint Maps</title>
   <link rel="manifest" href="../manifest.webmanifest">
   <link rel="icon" href="../favicon.ico" sizes="any">
@@ -21,12 +21,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/styles.css?v=36">
-  <link rel="stylesheet" href="../assets/css/auth.css?v=36">
-  <link rel="stylesheet" href="../assets/css/admin.css?v=36">
+  <link rel="stylesheet" href="../assets/css/styles.css?v=37">
+  <link rel="stylesheet" href="../assets/css/auth.css?v=37">
+  <link rel="stylesheet" href="../assets/css/admin.css?v=37">
   <script src="../assets/js/firebase-config.js" defer></script>
-  <script src="../assets/js/backend.js?v=36" defer></script>
-  <script src="../assets/js/admin.js?v=36" defer></script>
+  <script src="../assets/js/backend.js?v=37" defer></script>
+  <script src="../assets/js/admin.js?v=37" defer></script>
   <script src="../assets/js/pwa.js" defer></script>
 </head>
 <body class="auth-page admin-page" data-auth-page="admin">
@@ -42,178 +42,391 @@
       <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5"/><path d="M12 17.2v.1"/></symbol>
       <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.8v.1"/></symbol>
       <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></symbol>
+      <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M4 12h16"/><path d="m14 6 6 6-6 6"/></symbol>
+      <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
     </defs>
   </svg>
 
-  <div class="admin-shell">
-    <header class="admin-topbar">
-      <a class="admin-brand" href="admin.html" aria-label="Waypoint administrator dashboard">
-        <img class="brand-mark" src="../assets/icons/icon.svg" alt="" width="36" height="36">
-        <span class="brand-name">Waypoint</span>
-        <span class="admin-brand-tag">Admin</span>
-      </a>
+  <a class="admin-skip-link" href="#admin-main">Skip to main content</a>
 
-      <div class="admin-account">
-        <span id="admin-avatar" class="admin-account-avatar" aria-hidden="true">A</span>
-        <span class="admin-account-text">
-          <strong id="admin-name">Administrator</strong>
-          <span id="admin-email">Loading account…</span>
-        </span>
-        <span class="admin-role-pill">
-          <svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg>
-          <span>Administrator</span>
-        </span>
-        <button type="button" id="admin-signout" class="admin-signout">
-          <svg class="icon" aria-hidden="true"><use href="#i-logout"></use></svg>
-          <span>Sign out</span>
+  <div class="admin-app" id="admin-app">
+    <aside class="admin-sidebar" id="admin-sidebar" aria-label="Administrator sidebar">
+      <div class="admin-sidebar-head">
+        <a class="admin-brand" href="../pages/admin.html" aria-label="Waypoint administrator dashboard">
+          <img class="brand-mark" src="../assets/icons/icon.svg" alt="" width="36" height="36">
+          <span class="brand-name">Waypoint</span>
+          <span class="admin-brand-tag">Admin</span>
+        </a>
+        <button type="button" class="admin-nav-close" id="admin-nav-close" aria-label="Close navigation">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
         </button>
       </div>
-    </header>
 
-    <main class="admin-main">
-      <div id="admin-loading" class="admin-loading" role="status" aria-live="polite">
-        <span class="spinner" aria-hidden="true"></span>
-        <span>Loading your administrator dashboard…</span>
+      <p class="admin-nav-label">Workspace</p>
+      <nav class="admin-nav" id="admin-nav" aria-label="Administrator navigation">
+        <a class="admin-nav-link is-active" href="#overview" data-nav-link="overview" aria-current="location">
+          <span class="admin-nav-icon" aria-hidden="true"><svg class="icon"><use href="#i-grid"></use></svg></span>
+          <span class="admin-nav-text">
+            <strong>Overview</strong>
+            <small>Agency summary</small>
+          </span>
+        </a>
+        <a class="admin-nav-link" href="#agency-setup" data-nav-link="agency-setup">
+          <span class="admin-nav-icon" aria-hidden="true"><svg class="icon"><use href="#i-bus"></use></svg></span>
+          <span class="admin-nav-text">
+            <strong>Agency setup</strong>
+            <small>Name and logo</small>
+          </span>
+        </a>
+        <a class="admin-nav-link" href="#account" data-nav-link="account">
+          <span class="admin-nav-icon" aria-hidden="true"><svg class="icon"><use href="#i-user"></use></svg></span>
+          <span class="admin-nav-text">
+            <strong>Account</strong>
+            <small>Profile and access</small>
+          </span>
+        </a>
+      </nav>
+
+      <div class="admin-sidebar-spacer"></div>
+
+      <div class="admin-sidebar-card">
+        <span class="admin-sidebar-card-icon" aria-hidden="true"><svg class="icon"><use href="#i-lock"></use></svg></span>
+        <strong>Administrator access</strong>
+        <p>This workspace is for managing your transportation agency profile. Live map tools are reserved for passenger and driver accounts.</p>
       </div>
 
-      <div id="admin-dashboard" class="admin-dashboard" hidden>
-        <section class="admin-hero" aria-labelledby="admin-title">
-          <div class="admin-hero-copy">
-            <p class="auth-eyebrow"><span class="live-dot" aria-hidden="true"></span> Administrator dashboard</p>
-            <h1 id="admin-title">Set up your <em>transportation agency</em></h1>
-            <p>Add your transportation agency name and upload your agency logo. Your saved setup identifies your agency in Waypoint and is available whenever you sign in as an administrator.</p>
-          </div>
-          <span class="admin-hero-badge" aria-hidden="true">
-            <svg class="icon"><use href="#i-bus"></use></svg>
+      <p class="admin-sidebar-foot"><span class="live-dot" aria-hidden="true"></span> Secure administrator workspace</p>
+    </aside>
+
+    <button type="button" class="admin-scrim" id="admin-scrim" aria-label="Close navigation" tabindex="-1" hidden></button>
+
+    <div class="admin-workspace">
+      <header class="admin-topbar">
+        <div class="admin-topbar-left">
+          <button type="button" class="admin-menu-btn" id="admin-menu-btn" aria-controls="admin-sidebar" aria-expanded="false" aria-label="Open navigation">
+            <svg class="icon" aria-hidden="true"><use href="#i-menu"></use></svg>
+          </button>
+          <nav class="admin-breadcrumb" aria-label="Breadcrumb">
+            <span class="admin-breadcrumb-root">Administrator</span>
+            <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+            <strong id="admin-breadcrumb-current">Overview</strong>
+          </nav>
+        </div>
+
+        <div class="admin-topbar-right">
+          <span class="admin-role-pill">
+            <svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+            <span>Administrator</span>
           </span>
-        </section>
+          <div class="admin-account">
+            <span id="admin-avatar" class="admin-account-avatar" aria-hidden="true">A</span>
+            <span class="admin-account-text">
+              <strong id="admin-name">Administrator</strong>
+              <span id="admin-email">Loading account…</span>
+            </span>
+          </div>
+          <button type="button" id="admin-signout" class="admin-signout" data-admin-signout aria-label="Sign out">
+            <svg class="icon" aria-hidden="true"><use href="#i-logout"></use></svg>
+            <span>Sign out</span>
+          </button>
+        </div>
+      </header>
 
-        <div id="admin-welcome" class="admin-alert admin-alert--success" role="status" hidden>
-          <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>
-          <span id="admin-welcome-text"></span>
+      <main class="admin-main" id="admin-main" tabindex="-1">
+        <div id="admin-loading" class="admin-loading" role="status" aria-live="polite">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Loading your administrator dashboard…</span>
         </div>
 
-        <div id="admin-error" class="admin-alert admin-alert--error" role="alert" hidden>
-          <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
-          <span id="admin-error-text"></span>
-        </div>
+        <div id="admin-dashboard" class="admin-dashboard" hidden>
+          <div id="admin-welcome" class="admin-alert admin-alert--success" role="status" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>
+            <span id="admin-welcome-text"></span>
+          </div>
 
-        <div class="admin-grid">
-          <section class="admin-card admin-card--form" aria-labelledby="agency-form-title">
-            <div class="admin-card-head">
-              <span class="admin-card-icon" aria-hidden="true">
-                <svg class="icon"><use href="#i-shield"></use></svg>
-              </span>
-              <div>
-                <h2 id="agency-form-title">Transportation agency</h2>
-                <p>These details are saved to your administrator account.</p>
+          <div id="admin-error" class="admin-alert admin-alert--error" role="alert" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+            <span id="admin-error-text"></span>
+          </div>
+
+          <section class="admin-hero" id="overview" data-admin-section="overview" data-nav-title="Overview" aria-labelledby="admin-title">
+            <div class="admin-hero-copy">
+              <p class="admin-eyebrow"><span class="live-dot" aria-hidden="true"></span> Administrator workspace</p>
+              <h1 id="admin-title">Manage your <em>transportation agency</em></h1>
+              <p>Keep your agency name and logo up to date. Your saved profile identifies your transportation agency across Waypoint and stays available whenever you sign in.</p>
+              <div class="admin-hero-actions">
+                <a class="admin-btn admin-btn--primary" href="#agency-setup">
+                  <span>Edit agency setup</span>
+                  <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+                </a>
+                <span class="admin-hero-note">
+                  <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>
+                  Saved securely to your account
+                </span>
               </div>
             </div>
-
-            <form id="agency-form" class="admin-form" novalidate>
-              <div class="auth-field" data-field="agencyName">
-                <div class="auth-field-label-row">
-                  <label for="agency-name">Transportation agency name</label>
-                  <span>2–100 characters</span>
-                </div>
-                <div class="auth-input-shell">
-                  <svg class="icon" aria-hidden="true"><use href="#i-bus"></use></svg>
-                  <input id="agency-name" name="agencyName" type="text" autocomplete="organization" autocapitalize="words" spellcheck="false" maxlength="100" placeholder="e.g. Misamis Occidental Transit" enterkeyhint="done" required aria-describedby="agency-name-error">
-                </div>
-                <p id="agency-name-error" class="auth-field-error" role="alert" hidden></p>
+            <div class="admin-hero-side" aria-hidden="true">
+              <div class="admin-hero-emblem">
+                <svg class="icon"><use href="#i-bus"></use></svg>
               </div>
-
-              <div class="admin-logo-field">
-                <span class="admin-logo-label" id="agency-logo-label">Agency logo</span>
-                <div class="admin-logo-picker" id="logo-picker" data-state="empty">
-                  <div class="admin-logo-preview" id="logo-preview">
-                    <img id="logo-preview-img" alt="Agency logo preview" hidden>
-                    <span id="logo-placeholder" class="admin-logo-placeholder">
-                      <svg class="icon" aria-hidden="true"><use href="#i-image"></use></svg>
-                      <small>No logo yet</small>
-                    </span>
-                  </div>
-                  <div class="admin-logo-controls">
-                    <p class="admin-logo-title">Upload agency logo</p>
-                    <p class="admin-logo-hint">PNG, JPG, or WebP · up to 600 KB. Square logos work best.</p>
-                    <div class="admin-logo-actions">
-                      <label class="admin-upload-btn" for="agency-logo-input">
-                        <svg class="icon" aria-hidden="true"><use href="#i-upload"></use></svg>
-                        <span id="logo-upload-label">Choose logo</span>
-                      </label>
-                      <input id="agency-logo-input" class="sr-only" type="file" accept="image/png,image/jpeg,image/webp" aria-describedby="agency-logo-label logo-error">
-                      <button type="button" id="logo-remove" class="admin-remove-btn" hidden>
-                        <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg>
-                        <span>Remove logo</span>
-                      </button>
-                    </div>
-                    <p id="logo-error" class="auth-field-error" role="alert" hidden></p>
-                  </div>
-                </div>
+              <div class="admin-hero-tags">
+                <span>No-map dashboard</span>
+                <span>Agency profile</span>
               </div>
-
-              <div class="admin-form-footer">
-                <p id="agency-save-status" class="admin-save-status" role="status" aria-live="polite"></p>
-                <button type="submit" id="agency-save" class="auth-submit admin-save-btn">
-                  <span class="spinner" aria-hidden="true"></span>
-                  <span id="agency-save-label">Save agency setup</span>
-                  <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>
-                </button>
-              </div>
-            </form>
+            </div>
           </section>
 
-          <aside class="admin-card admin-card--preview" aria-labelledby="agency-preview-title">
-            <div class="admin-card-head">
-              <span class="admin-card-icon admin-card-icon--green" aria-hidden="true">
-                <svg class="icon"><use href="#i-image"></use></svg>
+          <section class="admin-stats" aria-label="Agency setup summary">
+            <article class="admin-stat-card">
+              <span class="admin-stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-bus"></use></svg></span>
+              <div class="admin-stat-copy">
+                <span class="admin-stat-label">Agency name</span>
+                <strong id="overview-agency-name">Not set up yet</strong>
+              </div>
+            </article>
+            <article class="admin-stat-card">
+              <span class="admin-stat-icon admin-stat-icon--green" aria-hidden="true"><svg class="icon"><use href="#i-image"></use></svg></span>
+              <div class="admin-stat-copy">
+                <span class="admin-stat-label">Agency logo</span>
+                <strong id="overview-logo-status">Not uploaded</strong>
+              </div>
+            </article>
+            <article class="admin-stat-card">
+              <span class="admin-stat-icon admin-stat-icon--amber" aria-hidden="true"><svg class="icon"><use href="#i-lock"></use></svg></span>
+              <div class="admin-stat-copy">
+                <span class="admin-stat-label">Workspace access</span>
+                <strong>Administrator only</strong>
+              </div>
+            </article>
+          </section>
+
+          <section class="admin-section" id="agency-setup" data-admin-section="agency-setup" data-nav-title="Agency setup" aria-labelledby="agency-section-title">
+            <div class="admin-section-head">
+              <div>
+                <p class="admin-section-kicker">Agency setup</p>
+                <h2 id="agency-section-title">Transportation agency profile</h2>
+                <p>Update the official name and logo associated with your agency account.</p>
+              </div>
+              <span class="admin-section-chip">
+                <svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+                Admin only
               </span>
+            </div>
+
+            <div class="admin-grid">
+              <section class="admin-card admin-card--form" aria-labelledby="agency-form-title">
+                <div class="admin-card-head">
+                  <span class="admin-card-icon" aria-hidden="true">
+                    <svg class="icon"><use href="#i-bus"></use></svg>
+                  </span>
+                  <div class="admin-card-head-copy">
+                    <h2 id="agency-form-title">Transportation agency</h2>
+                    <p>Use the official name and logo your passengers will recognize.</p>
+                  </div>
+                </div>
+
+                <form id="agency-form" class="admin-form" novalidate>
+                  <div class="auth-field" data-field="agencyName">
+                    <div class="auth-field-label-row">
+                      <label for="agency-name">Transportation agency name</label>
+                      <span>2–100 characters</span>
+                    </div>
+                    <div class="auth-input-shell">
+                      <svg class="icon" aria-hidden="true"><use href="#i-bus"></use></svg>
+                      <input id="agency-name" name="agencyName" type="text" autocomplete="organization" autocapitalize="words" spellcheck="false" maxlength="100" placeholder="e.g. Misamis Occidental Transit" enterkeyhint="done" required aria-describedby="agency-name-error">
+                    </div>
+                    <p id="agency-name-error" class="auth-field-error" role="alert" hidden></p>
+                  </div>
+
+                  <div class="admin-logo-field">
+                    <span class="admin-logo-label" id="agency-logo-label">Agency logo</span>
+                    <div class="admin-logo-picker" id="logo-picker" data-state="empty">
+                      <div class="admin-logo-preview" id="logo-preview">
+                        <img id="logo-preview-img" alt="Agency logo preview" hidden>
+                        <span id="logo-placeholder" class="admin-logo-placeholder">
+                          <svg class="icon" aria-hidden="true"><use href="#i-image"></use></svg>
+                          <small>No logo yet</small>
+                        </span>
+                      </div>
+                      <div class="admin-logo-controls">
+                        <p class="admin-logo-title">Upload agency logo</p>
+                        <p class="admin-logo-hint">PNG, JPG, or WebP · up to 600 KB. Square logos work best.</p>
+                        <div class="admin-logo-actions">
+                          <label class="admin-upload-btn" for="agency-logo-input">
+                            <svg class="icon" aria-hidden="true"><use href="#i-upload"></use></svg>
+                            <span id="logo-upload-label">Choose logo</span>
+                          </label>
+                          <input id="agency-logo-input" class="sr-only" type="file" accept="image/png,image/jpeg,image/webp" aria-describedby="agency-logo-label logo-error">
+                          <button type="button" id="logo-remove" class="admin-remove-btn" hidden>
+                            <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg>
+                            <span>Remove logo</span>
+                          </button>
+                        </div>
+                        <p id="logo-error" class="auth-field-error" role="alert" hidden></p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="admin-form-footer">
+                    <p id="agency-save-status" class="admin-save-status" role="status" aria-live="polite"></p>
+                    <button type="submit" id="agency-save" class="auth-submit admin-save-btn">
+                      <span class="spinner" aria-hidden="true"></span>
+                      <span id="agency-save-label">Save agency setup</span>
+                      <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>
+                    </button>
+                  </div>
+                </form>
+              </section>
+
+              <aside class="admin-card admin-card--preview" aria-labelledby="agency-preview-title">
+                <div class="admin-card-head">
+                  <span class="admin-card-icon admin-card-icon--green" aria-hidden="true">
+                    <svg class="icon"><use href="#i-image"></use></svg>
+                  </span>
+                  <div class="admin-card-head-copy">
+                    <h2 id="agency-preview-title">Saved agency</h2>
+                    <p>Your current agency setup on this account.</p>
+                  </div>
+                </div>
+
+                <div class="admin-summary" id="agency-summary" data-state="empty">
+                  <div class="admin-summary-logo" id="summary-logo">
+                    <img id="summary-logo-img" alt="" hidden>
+                    <svg class="icon" id="summary-logo-placeholder" aria-hidden="true"><use href="#i-bus"></use></svg>
+                  </div>
+                  <div class="admin-summary-copy">
+                    <p class="admin-summary-kicker">Transportation agency</p>
+                    <strong id="summary-name">Not set up yet</strong>
+                    <span id="summary-status">Add a name and logo, then save.</span>
+                  </div>
+                </div>
+
+                <dl class="admin-summary-meta">
+                  <div>
+                    <dt>Logo</dt>
+                    <dd id="summary-logo-status">No logo uploaded</dd>
+                  </div>
+                  <div>
+                    <dt>Account</dt>
+                    <dd id="summary-account">Administrator</dd>
+                  </div>
+                  <div>
+                    <dt>Map access</dt>
+                    <dd>Not available for administrators</dd>
+                  </div>
+                </dl>
+
+                <p class="admin-note">
+                  <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+                  <span>You can update your agency name or replace the logo at any time. Changes take effect when you press <strong>Save agency setup</strong>.</span>
+                </p>
+              </aside>
+            </div>
+          </section>
+
+          <section class="admin-section" id="account" data-admin-section="account" data-nav-title="Account" aria-labelledby="account-section-title">
+            <div class="admin-section-head">
               <div>
-                <h2 id="agency-preview-title">Saved agency</h2>
-                <p>Your current agency setup on this account.</p>
+                <p class="admin-section-kicker">Account</p>
+                <h2 id="account-section-title">Administrator account</h2>
+                <p>Review the sign-in details and access connected to this workspace.</p>
               </div>
             </div>
 
-            <div class="admin-summary" id="agency-summary" data-state="empty">
-              <div class="admin-summary-logo" id="summary-logo">
-                <img id="summary-logo-img" alt="" hidden>
-                <svg class="icon" id="summary-logo-placeholder" aria-hidden="true"><use href="#i-bus"></use></svg>
-              </div>
-              <div class="admin-summary-copy">
-                <p class="admin-summary-kicker">Transportation agency</p>
-                <strong id="summary-name">Not set up yet</strong>
-                <span id="summary-status">Add a name and logo, then save.</span>
-              </div>
+            <div class="admin-account-grid">
+              <section class="admin-card admin-card--account" aria-labelledby="account-details-title">
+                <div class="admin-card-head">
+                  <span class="admin-card-icon" aria-hidden="true">
+                    <svg class="icon"><use href="#i-user"></use></svg>
+                  </span>
+                  <div class="admin-card-head-copy">
+                    <h2 id="account-details-title">Account details</h2>
+                    <p>Sign-in identity for this administrator.</p>
+                  </div>
+                </div>
+
+                <dl class="admin-detail-list">
+                  <div>
+                    <dt>Full name</dt>
+                    <dd id="account-name">Administrator</dd>
+                  </div>
+                  <div>
+                    <dt>Email address</dt>
+                    <dd id="account-email">Loading…</dd>
+                  </div>
+                  <div>
+                    <dt>Role</dt>
+                    <dd><span class="admin-inline-badge"><svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg> Administrator</span></dd>
+                  </div>
+                  <div>
+                    <dt>Transportation agency</dt>
+                    <dd id="account-agency">Not set up yet</dd>
+                  </div>
+                </dl>
+              </section>
+
+              <section class="admin-card admin-card--access" aria-labelledby="account-access-title">
+                <div class="admin-card-head">
+                  <span class="admin-card-icon admin-card-icon--amber" aria-hidden="true">
+                    <svg class="icon"><use href="#i-lock"></use></svg>
+                  </span>
+                  <div class="admin-card-head-copy">
+                    <h2 id="account-access-title">Session &amp; access</h2>
+                    <p>Your administrator permissions at a glance.</p>
+                  </div>
+                </div>
+
+                <ul class="admin-access-list">
+                  <li>
+                    <span class="admin-access-icon admin-access-icon--ok" aria-hidden="true"><svg class="icon"><use href="#i-check"></use></svg></span>
+                    <div>
+                      <strong>Agency profile management</strong>
+                      <span>Update your agency name and logo at any time.</span>
+                    </div>
+                  </li>
+                  <li>
+                    <span class="admin-access-icon admin-access-icon--locked" aria-hidden="true"><svg class="icon"><use href="#i-lock"></use></svg></span>
+                    <div>
+                      <strong>Live map disabled</strong>
+                      <span>Administrator accounts do not use passenger or driver map tools.</span>
+                    </div>
+                  </li>
+                  <li>
+                    <span class="admin-access-icon admin-access-icon--ok" aria-hidden="true"><svg class="icon"><use href="#i-shield"></use></svg></span>
+                    <div>
+                      <strong>Account protected</strong>
+                      <span>Changes are saved securely to your signed-in profile.</span>
+                    </div>
+                  </li>
+                </ul>
+
+                <div class="admin-access-footer">
+                  <p>Finished for now? Sign out to end this secure session.</p>
+                  <button type="button" class="admin-secondary-signout" data-admin-signout aria-label="Sign out">
+                    <svg class="icon" aria-hidden="true"><use href="#i-logout"></use></svg>
+                    <span>Sign out</span>
+                  </button>
+                </div>
+              </section>
             </div>
+          </section>
 
-            <dl class="admin-summary-meta">
-              <div>
-                <dt>Logo</dt>
-                <dd id="summary-logo-status">No logo uploaded</dd>
-              </div>
-              <div>
-                <dt>Account</dt>
-                <dd id="summary-account">Administrator</dd>
-              </div>
-              <div>
-                <dt>Map access</dt>
-                <dd>Not available for administrators</dd>
-              </div>
-            </dl>
+          <p id="admin-mode-note" class="auth-mode-note admin-mode-note" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+            <span>Demo mode: the tracking server is not running, so your agency setup is stored only in this browser.</span>
+          </p>
 
-            <p class="admin-note">
-              <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
-              <span>You can update your agency name or replace the logo at any time. Changes take effect when you press <strong>Save agency setup</strong>.</span>
-            </p>
-          </aside>
+          <footer class="admin-footer">
+            <span>Waypoint Maps · Administrator console</span>
+            <span>Transportation agency management</span>
+          </footer>
         </div>
-
-        <p id="admin-mode-note" class="auth-mode-note admin-mode-note" hidden>
-          <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
-          <span>Demo mode: the tracking server is not running, so your agency setup is stored only in this browser.</span>
-        </p>
-      </div>
-    </main>
+      </main>
+    </div>
   </div>
 
   <noscript>

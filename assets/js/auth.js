@@ -534,7 +534,7 @@
     if (els.sessionPrimary) {
       const isAdmin = user.role === 'admin';
       els.sessionPrimary.textContent = isAdmin ? 'Open dashboard' : 'Open map';
-      els.sessionPrimary.href = isAdmin ? 'admin.html' : '../index.html';
+      els.sessionPrimary.href = isAdmin ? '../pages/admin.html' : '../index.html';
     }
   }
 

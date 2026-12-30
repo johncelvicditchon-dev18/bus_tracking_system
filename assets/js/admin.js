@@ -12,6 +12,8 @@
 
   const Backend = window.WaypointBackend;
   const $ = (selector, root = document) => root.querySelector(selector);
+  const LOGIN_URL = new URL('../pages/login.html', window.location.href).href;
+  const HOME_URL = new URL('../index.html', window.location.href).href;
 
   const MAX_AGENCY_NAME_LENGTH = 100;
   const MAX_LOGO_BYTES = 600 * 1024;
@@ -29,7 +31,20 @@
     avatar: $('#admin-avatar'),
     name: $('#admin-name'),
     email: $('#admin-email'),
-    signout: $('#admin-signout'),
+    signoutButtons: Array.from(document.querySelectorAll('[data-admin-signout]')),
+    sidebar: $('#admin-sidebar'),
+    nav: $('#admin-nav'),
+    navLinks: Array.from(document.querySelectorAll('[data-nav-link]')),
+    sections: Array.from(document.querySelectorAll('[data-admin-section]')),
+    navClose: $('#admin-nav-close'),
+    scrim: $('#admin-scrim'),
+    menuBtn: $('#admin-menu-btn'),
+    breadcrumb: $('#admin-breadcrumb-current'),
+    overviewAgencyName: $('#overview-agency-name'),
+    overviewLogoStatus: $('#overview-logo-status'),
+    accountName: $('#account-name'),
+    accountEmail: $('#account-email'),
+    accountAgency: $('#account-agency'),
     form: $('#agency-form'),
     nameField: $('.auth-field[data-field="agencyName"]'),
     nameInput: $('#agency-name'),
@@ -61,7 +76,11 @@
     savedName: '',
     savedLogo: null,
     saving: false,
-    ready: false
+    signingOut: false,
+    ready: false,
+    navOpen: false,
+    activeSection: 'overview',
+    navLockUntil: 0
   };
 
   /* ------------------------------------------------------------------------
@@ -160,6 +179,8 @@
     if (els.avatar) els.avatar.textContent = initialsOf(user.name, user.email);
     if (els.name) els.name.textContent = user.name || 'Administrator';
     if (els.email) els.email.textContent = user.email || '';
+    if (els.accountName) els.accountName.textContent = user.name || 'Administrator';
+    if (els.accountEmail) els.accountEmail.textContent = user.email || '—';
   }
 
   function renderDraftLogo() {
@@ -205,6 +226,9 @@
     if (els.summaryAccount) {
       els.summaryAccount.textContent = user && user.email ? user.email : 'Administrator';
     }
+    if (els.overviewAgencyName) els.overviewAgencyName.textContent = name || 'Not set up yet';
+    if (els.overviewLogoStatus) els.overviewLogoStatus.textContent = logo ? 'Logo uploaded' : 'Not uploaded';
+    if (els.accountAgency) els.accountAgency.textContent = name || 'Not set up yet';
   }
 
   function isDirty() {
@@ -311,7 +335,7 @@
       setSaveStatus('saved', 'Agency setup saved.');
     } catch (error) {
       if (isAuthError(error)) {
-        window.location.replace('login.html');
+        window.location.replace(LOGIN_URL);
         return;
       }
       setSaveStatus('', '');
@@ -328,6 +352,124 @@
       setSaving(false);
     }
   }
+
+  /* ------------------------------------------------------------------------
+     Navigation and sign-out
+     ------------------------------------------------------------------------ */
+
+  function setNavOpen(open, restoreFocus) {
+    const next = Boolean(open);
+    state.navOpen = next;
+    document.body.classList.toggle('admin-nav-open', next);
+    if (els.menuBtn) els.menuBtn.setAttribute('aria-expanded', next ? 'true' : 'false');
+    if (els.scrim) els.scrim.hidden = !next;
+    if (els.sidebar) els.sidebar.classList.toggle('is-open', next);
+    if (next) {
+      if (els.navClose) window.requestAnimationFrame(() => els.navClose.focus());
+    } else if (restoreFocus && els.menuBtn && window.matchMedia('(max-width: 960px)').matches) {
+      els.menuBtn.focus();
+    }
+  }
+
+  function setActiveSection(id) {
+    if (!id) return;
+    state.activeSection = id;
+    let title = '';
+    const section = els.sections.find((item) => item.id === id);
+    if (section) title = section.dataset.navTitle || '';
+    els.navLinks.forEach((link) => {
+      const active = link.dataset.navLink === id;
+      link.classList.toggle('is-active', active);
+      if (active) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    });
+    if (els.breadcrumb && title) els.breadcrumb.textContent = title;
+  }
+
+  function detectActiveSection() {
+    if (!els.sections.length) return;
+    if (Date.now() < state.navLockUntil) return;
+    const marker = window.scrollY + Math.min(window.innerHeight * 0.32, 240);
+    const canScroll = document.documentElement.scrollHeight > window.innerHeight + 8;
+    const atBottom = canScroll && (window.innerHeight + window.scrollY) >= (document.documentElement.scrollHeight - 8);
+    let current = els.sections[0].id;
+    if (atBottom) {
+      current = els.sections[els.sections.length - 1].id;
+    } else {
+      els.sections.forEach((section) => {
+        const top = section.getBoundingClientRect().top + window.scrollY;
+        if (top <= marker) current = section.id;
+      });
+    }
+    if (current !== state.activeSection) setActiveSection(current);
+  }
+
+  let scrollTicking = false;
+  window.addEventListener('scroll', () => {
+    if (scrollTicking || !state.ready) return;
+    scrollTicking = true;
+    window.requestAnimationFrame(() => {
+      scrollTicking = false;
+      detectActiveSection();
+    });
+  }, { passive: true });
+
+  window.addEventListener('resize', () => {
+    if (state.navOpen && !window.matchMedia('(max-width: 960px)').matches) setNavOpen(false, false);
+    detectActiveSection();
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && state.navOpen) {
+      event.preventDefault();
+      setNavOpen(false, true);
+    }
+  });
+
+  if (els.menuBtn) {
+    els.menuBtn.addEventListener('click', () => setNavOpen(!state.navOpen, true));
+  }
+  if (els.navClose) {
+    els.navClose.addEventListener('click', () => setNavOpen(false, true));
+  }
+  if (els.scrim) {
+    els.scrim.addEventListener('click', () => setNavOpen(false, true));
+  }
+  // Keep the highlight steady while smooth-scrolling to an in-page section.
+  document.querySelectorAll('a[href^="#"]').forEach((link) => {
+    link.addEventListener('click', () => {
+      const id = (link.getAttribute('href') || '').slice(1);
+      if (!id || !els.sections.some((section) => section.id === id)) return;
+      state.navLockUntil = Date.now() + 800;
+      setActiveSection(id);
+      if (state.navOpen) setNavOpen(false, false);
+    });
+  });
+
+  function setSignoutBusy(busy) {
+    els.signoutButtons.forEach((button) => {
+      button.disabled = busy;
+      button.classList.toggle('is-loading', busy);
+      button.setAttribute('aria-busy', busy ? 'true' : 'false');
+    });
+  }
+
+  async function handleSignout() {
+    if (!Backend || state.signingOut) return;
+    state.signingOut = true;
+    setSignoutBusy(true);
+    try {
+      await Backend.logout();
+    } catch (error) {
+      // Signing out locally still succeeds when the server is unreachable.
+    }
+    rememberRoleHint('guest');
+    window.location.replace(LOGIN_URL);
+  }
+
+  els.signoutButtons.forEach((button) => {
+    button.addEventListener('click', handleSignout);
+  });
 
   /* ------------------------------------------------------------------------
      Event wiring
@@ -374,28 +516,20 @@
         if (!event.dataTransfer) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = 'copy';
+        els.logoPicker.classList.add('is-dragover');
       });
+    });
+    els.logoPicker.addEventListener('dragleave', (event) => {
+      if (event.relatedTarget && els.logoPicker.contains(event.relatedTarget)) return;
+      els.logoPicker.classList.remove('is-dragover');
     });
     els.logoPicker.addEventListener('drop', (event) => {
       if (!event.dataTransfer) return;
       event.preventDefault();
+      els.logoPicker.classList.remove('is-dragover');
       const file = event.dataTransfer.files && event.dataTransfer.files[0];
       hideTopError();
       handleLogoFile(file);
-    });
-  }
-
-  if (els.signout) {
-    els.signout.addEventListener('click', async () => {
-      if (!Backend || els.signout.disabled) return;
-      els.signout.disabled = true;
-      try {
-        await Backend.logout();
-      } catch (error) {
-        // Signing out locally still succeeds when the server is unreachable.
-      }
-      rememberRoleHint('guest');
-      window.location.replace('login.html');
     });
   }
 
@@ -444,12 +578,12 @@
 
     if (!user) {
       rememberRoleHint('guest');
-      window.location.replace('login.html');
+      window.location.replace(LOGIN_URL);
       return;
     }
     if (user.role !== 'admin') {
       rememberRoleHint(user.role);
-      window.location.replace('../index.html');
+      window.location.replace(HOME_URL);
       return;
     }
 
@@ -461,6 +595,17 @@
     if (els.loading) els.loading.hidden = true;
     if (els.dashboard) els.dashboard.hidden = false;
     document.body.dataset.role = 'admin';
+
+    detectActiveSection();
+    const initialHash = window.location.hash ? window.location.hash.slice(1) : '';
+    if (initialHash && els.sections.some((section) => section.id === initialHash)) {
+      state.navLockUntil = Date.now() + 800;
+      setActiveSection(initialHash);
+      window.requestAnimationFrame(() => {
+        const target = document.getElementById(initialHash);
+        if (target) target.scrollIntoView({ block: 'start' });
+      });
+    }
 
     const params = new URLSearchParams(window.location.search);
     const hasWelcome = params.has('welcome');
