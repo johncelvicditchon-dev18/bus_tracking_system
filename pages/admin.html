@@ -512,23 +512,29 @@
       </form>
 
       <form id="admin-profile-password-form" class="admin-password-block" novalidate>
-        <p class="admin-password-title">Change password</p>
-        <div class="admin-dialog-fields">
-          <div class="admin-dialog-field">
-            <label for="admin-profile-current-password">Current password</label>
-            <input id="admin-profile-current-password" name="currentPassword" type="password" autocomplete="current-password" placeholder="Enter your current password">
-          </div>
-          <div class="admin-dialog-field">
-            <label for="admin-profile-new-password">New password</label>
-            <input id="admin-profile-new-password" name="newPassword" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters">
-          </div>
-          <div class="admin-dialog-field">
-            <label for="admin-profile-confirm-password">Confirm new password</label>
-            <input id="admin-profile-confirm-password" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" placeholder="Repeat the new password">
-          </div>
-        </div>
         <div class="admin-password-actions">
-          <button type="submit" class="admin-dialog-btn admin-dialog-btn--primary" id="admin-profile-password-btn">Update password</button>
+          <button type="button" class="admin-dialog-btn admin-dialog-btn--primary" id="admin-profile-password-toggle">Change password</button>
+        </div>
+        <div id="admin-profile-password-fields" hidden>
+          <p class="admin-password-title">Change password</p>
+          <div class="admin-dialog-fields">
+            <div class="admin-dialog-field">
+              <label for="admin-profile-current-password">Current password</label>
+              <input id="admin-profile-current-password" name="currentPassword" type="password" autocomplete="current-password" placeholder="Enter your current password">
+            </div>
+            <div class="admin-dialog-field">
+              <label for="admin-profile-new-password">New password</label>
+              <input id="admin-profile-new-password" name="newPassword" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters">
+            </div>
+            <div class="admin-dialog-field">
+              <label for="admin-profile-confirm-password">Confirm new password</label>
+              <input id="admin-profile-confirm-password" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" placeholder="Repeat the new password">
+            </div>
+          </div>
+          <div class="admin-password-actions">
+            <button type="button" class="admin-dialog-btn" id="admin-profile-password-cancel">Cancel</button>
+            <button type="submit" class="admin-dialog-btn admin-dialog-btn--primary" id="admin-profile-password-btn">Update password</button>
+          </div>
         </div>
       </form>
     </div>
