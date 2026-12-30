@@ -21,12 +21,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/styles.css?v=46">
-  <link rel="stylesheet" href="../assets/css/auth.css?v=46">
-  <link rel="stylesheet" href="../assets/css/admin.css?v=46">
+  <link rel="stylesheet" href="../assets/css/styles.css?v=47">
+  <link rel="stylesheet" href="../assets/css/auth.css?v=47">
+  <link rel="stylesheet" href="../assets/css/admin.css?v=47">
   <script src="../assets/js/firebase-config.js" defer></script>
-  <script src="../assets/js/backend.js?v=46" defer></script>
-  <script src="../assets/js/admin.js?v=46" defer></script>
+  <script src="../assets/js/backend.js?v=47" defer></script>
+  <script src="../assets/js/admin.js?v=47" defer></script>
   <script src="../assets/js/pwa.js" defer></script>
 </head>
 <body class="auth-page admin-page" data-auth-page="admin">
@@ -70,14 +70,7 @@
 
       <p class="admin-nav-label">Workspace</p>
       <nav class="admin-nav" id="admin-nav" aria-label="Administrator navigation">
-        <a class="admin-nav-link is-active" href="#overview" data-nav-link="overview" aria-current="location">
-          <span class="admin-nav-icon" aria-hidden="true"><svg class="icon"><use href="#i-grid"></use></svg></span>
-          <span class="admin-nav-text">
-            <strong>Overview</strong>
-            <small>Summary</small>
-          </span>
-        </a>
-        <a class="admin-nav-link" href="#agency-setup" data-nav-link="agency-setup">
+        <a class="admin-nav-link is-active" href="#agency-setup" data-nav-link="agency-setup" aria-current="location">
           <span class="admin-nav-icon" aria-hidden="true"><svg class="icon"><use href="#i-bus"></use></svg></span>
           <span class="admin-nav-text">
             <strong>Agency setup</strong>
@@ -153,44 +146,6 @@
             <span id="admin-error-text"></span>
           </div>
 
-          <section class="admin-hero" id="overview" data-admin-section="overview" data-nav-title="Overview" aria-labelledby="admin-title">
-            <div class="admin-hero-copy">
-              <p class="admin-eyebrow"><span class="live-dot" aria-hidden="true"></span> Administrator</p>
-              <h1 id="admin-title">Agency <em>dashboard</em></h1>
-              <p>Manage your agency profile and drivers.</p>
-              <div class="admin-hero-actions">
-                <a class="admin-btn admin-btn--primary" href="#agency-setup">
-                  <span>Agency setup</span>
-                  <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
-                </a>
-              </div>
-            </div>
-          </section>
-
-          <section class="admin-stats" data-admin-section="overview" aria-label="Agency summary">
-            <article class="admin-stat-card">
-              <span class="admin-stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-bus"></use></svg></span>
-              <div class="admin-stat-copy">
-                <span class="admin-stat-label">Agency</span>
-                <strong id="overview-agency-name">Not set up yet</strong>
-              </div>
-            </article>
-            <article class="admin-stat-card">
-              <span class="admin-stat-icon admin-stat-icon--green" aria-hidden="true"><svg class="icon"><use href="#i-image"></use></svg></span>
-              <div class="admin-stat-copy">
-                <span class="admin-stat-label">Logo</span>
-                <strong id="overview-logo-status">Not uploaded</strong>
-              </div>
-            </article>
-            <article class="admin-stat-card">
-              <span class="admin-stat-icon admin-stat-icon--violet" aria-hidden="true"><svg class="icon"><use href="#i-users"></use></svg></span>
-              <div class="admin-stat-copy">
-                <span class="admin-stat-label">Drivers</span>
-                <strong id="overview-driver-status">No driver requests</strong>
-              </div>
-            </article>
-          </section>
-
           <section class="admin-section" id="agency-setup" data-admin-section="agency-setup" data-nav-title="Agency setup" aria-labelledby="agency-section-title" hidden>
             <div class="admin-section-head">
               <div>
@@ -199,19 +154,29 @@
               </div>
             </div>
 
-            <div class="admin-grid">
-              <section class="admin-card admin-card--form" aria-labelledby="agency-form-title">
-                <div class="admin-card-head">
-                  <span class="admin-card-icon" aria-hidden="true">
-                    <svg class="icon"><use href="#i-bus"></use></svg>
-                  </span>
-                  <div class="admin-card-head-copy">
-                    <h2 id="agency-form-title">Agency details</h2>
-                    <p>Keep your agency information up to date.</p>
-                  </div>
+            <section class="admin-card admin-card--agency" aria-labelledby="agency-form-title">
+              <div class="admin-card-head">
+                <span class="admin-card-icon" aria-hidden="true">
+                  <svg class="icon"><use href="#i-bus"></use></svg>
+                </span>
+                <div class="admin-card-head-copy">
+                  <h2 id="agency-form-title">Agency details</h2>
+                  <p>Keep your agency information up to date.</p>
                 </div>
+              </div>
 
-                <form id="agency-form" class="admin-form" novalidate>
+              <div class="admin-summary" id="agency-summary" data-state="empty">
+                <div class="admin-summary-logo" id="summary-logo">
+                  <img id="summary-logo-img" alt="" hidden>
+                  <svg class="icon" id="summary-logo-placeholder" aria-hidden="true"><use href="#i-bus"></use></svg>
+                </div>
+                <div class="admin-summary-copy">
+                  <p class="admin-summary-kicker">Agency</p>
+                  <strong id="summary-name">Not set up yet</strong>
+                </div>
+              </div>
+
+              <form id="agency-form" class="admin-form" novalidate>
                   <div class="auth-field" data-field="agencyName">
                     <div class="auth-field-label-row">
                       <label for="agency-name">Agency name</label>
@@ -262,43 +227,24 @@
                     </button>
                   </div>
                 </form>
+
+                <div class="admin-agency-counts" aria-label="Approved members">
+                  <div class="admin-agency-count">
+                    <span class="admin-agency-count-icon" aria-hidden="true"><svg class="icon"><use href="#i-shield"></use></svg></span>
+                    <div class="admin-agency-count-copy">
+                      <span class="admin-agency-count-label">Administrators approved</span>
+                      <strong id="agency-admin-count">0</strong>
+                    </div>
+                  </div>
+                  <div class="admin-agency-count">
+                    <span class="admin-agency-count-icon admin-agency-count-icon--green" aria-hidden="true"><svg class="icon"><use href="#i-users"></use></svg></span>
+                    <div class="admin-agency-count-copy">
+                      <span class="admin-agency-count-label">Drivers approved</span>
+                      <strong id="agency-driver-count">0</strong>
+                    </div>
+                  </div>
+                </div>
               </section>
-
-              <aside class="admin-card admin-card--preview" aria-labelledby="agency-preview-title">
-                <div class="admin-card-head">
-                  <span class="admin-card-icon admin-card-icon--green" aria-hidden="true">
-                    <svg class="icon"><use href="#i-image"></use></svg>
-                  </span>
-                  <div class="admin-card-head-copy">
-                    <h2 id="agency-preview-title">Current agency</h2>
-                    <p>Saved on this account.</p>
-                  </div>
-                </div>
-
-                <div class="admin-summary" id="agency-summary" data-state="empty">
-                  <div class="admin-summary-logo" id="summary-logo">
-                    <img id="summary-logo-img" alt="" hidden>
-                    <svg class="icon" id="summary-logo-placeholder" aria-hidden="true"><use href="#i-bus"></use></svg>
-                  </div>
-                  <div class="admin-summary-copy">
-                    <p class="admin-summary-kicker">Agency</p>
-                    <strong id="summary-name">Not set up yet</strong>
-                    <span id="summary-status">Add a name and logo, then save.</span>
-                  </div>
-                </div>
-
-                <dl class="admin-summary-meta">
-                  <div>
-                    <dt>Logo</dt>
-                    <dd id="summary-logo-status">No logo uploaded</dd>
-                  </div>
-                  <div>
-                    <dt>Account</dt>
-                    <dd id="summary-account">Administrator</dd>
-                  </div>
-                </dl>
-              </aside>
-            </div>
           </section>
 
           <section class="admin-section" id="drivers" data-admin-section="drivers" data-nav-title="Drivers" aria-labelledby="drivers-section-title" hidden>

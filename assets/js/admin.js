@@ -42,9 +42,8 @@
     scrim: $('#admin-scrim'),
     menuBtn: $('#admin-menu-btn'),
     breadcrumb: $('#admin-breadcrumb-current'),
-    overviewAgencyName: $('#overview-agency-name'),
-    overviewLogoStatus: $('#overview-logo-status'),
-    overviewDriverStatus: $('#overview-driver-status'),
+    agencyAdminCount: $('#agency-admin-count'),
+    agencyDriverCount: $('#agency-driver-count'),
     navPending: $('#admin-nav-pending'),
     driversChip: $('#drivers-section-chip'),
     driversChipText: $('#drivers-chip-text'),
@@ -131,9 +130,6 @@
     summaryLogoImg: $('#summary-logo-img'),
     summaryLogoPlaceholder: $('#summary-logo-placeholder'),
     summaryName: $('#summary-name'),
-    summaryStatus: $('#summary-status'),
-    summaryLogoStatus: $('#summary-logo-status'),
-    summaryAccount: $('#summary-account'),
     modeNote: $('#admin-mode-note')
   };
 
@@ -356,15 +352,6 @@
     const logo = user && user.agencyLogo ? user.agencyLogo : '';
     els.summary.dataset.state = name ? 'ready' : 'empty';
     if (els.summaryName) els.summaryName.textContent = name || 'Not set up yet';
-    if (els.summaryStatus) {
-      if (!name) {
-        els.summaryStatus.textContent = 'Add a name and logo, then save.';
-      } else if (logo) {
-        els.summaryStatus.textContent = 'Agency name and logo are saved.';
-      } else {
-        els.summaryStatus.textContent = 'Agency name saved. Upload a logo to complete your setup.';
-      }
-    }
     if (els.summaryLogoImg) {
       els.summaryLogoImg.hidden = !logo;
       if (logo) {
@@ -376,12 +363,6 @@
       }
     }
     if (els.summaryLogoPlaceholder) els.summaryLogoPlaceholder.hidden = Boolean(logo);
-    if (els.summaryLogoStatus) els.summaryLogoStatus.textContent = logo ? 'Logo uploaded' : 'No logo uploaded';
-    if (els.summaryAccount) {
-      els.summaryAccount.textContent = user && user.email ? user.email : 'Administrator';
-    }
-    if (els.overviewAgencyName) els.overviewAgencyName.textContent = name || 'Not set up yet';
-    if (els.overviewLogoStatus) els.overviewLogoStatus.textContent = logo ? 'Logo uploaded' : 'Not uploaded';
   }
 
   /* ------------------------------------------------------------------------
@@ -636,7 +617,6 @@
     renderAccountMembers();
     const drivers = state.drivers;
     const pendingCount = drivers.filter((driver) => driver.agencyApprovalStatus === 'pending').length;
-    const approvedCount = drivers.filter((driver) => driver.agencyApprovalStatus === 'approved').length;
     const hasAgency = Boolean(state.user && state.user.agencyName);
 
     if (els.navPending) {
@@ -645,21 +625,6 @@
     }
     if (els.driversChipText) els.driversChipText.textContent = `${pendingCount} pending`;
     if (els.driversChip) els.driversChip.classList.toggle('is-idle', pendingCount === 0);
-    if (els.overviewDriverStatus) {
-      if (state.driversLoading && !state.driversLoaded) {
-        els.overviewDriverStatus.textContent = 'Loading…';
-      } else if (state.driversError && !state.driversLoaded) {
-        els.overviewDriverStatus.textContent = 'Unavailable';
-      } else if (!drivers.length) {
-        els.overviewDriverStatus.textContent = 'No driver requests';
-      } else if (pendingCount > 0) {
-        els.overviewDriverStatus.textContent = `${pendingCount} pending`;
-      } else if (approvedCount > 0) {
-        els.overviewDriverStatus.textContent = `${approvedCount} approved`;
-      } else {
-        els.overviewDriverStatus.textContent = `${drivers.length} reviewed`;
-      }
-    }
 
     if (els.driversAgencyNote) els.driversAgencyNote.hidden = hasAgency;
     if (els.driversCardSubtitle) {
@@ -1107,7 +1072,15 @@
     return row;
   }
 
+  function renderAgencyCounts() {
+    const approvedAdmins = state.admins.filter((member) => normalizeDriverStatus(member.agencyApprovalStatus) === 'approved').length;
+    const approvedDrivers = state.drivers.filter((driver) => normalizeDriverStatus(driver.agencyApprovalStatus) === 'approved').length;
+    if (els.agencyAdminCount) els.agencyAdminCount.textContent = String(approvedAdmins);
+    if (els.agencyDriverCount) els.agencyDriverCount.textContent = String(approvedDrivers);
+  }
+
   function renderAccountMembers() {
+    renderAgencyCounts();
     const members = state.admins.slice().sort((a, b) => {
       const byStatus = (MEMBER_STATUS_ORDER[normalizeDriverStatus(a.agencyApprovalStatus)] || 9)
         - (MEMBER_STATUS_ORDER[normalizeDriverStatus(b.agencyApprovalStatus)] || 9);
@@ -1500,7 +1473,7 @@
   }
 
   function setActiveSection(id) {
-    const target = hasSection(id) ? id : 'overview';
+    const target = hasSection(id) ? id : 'agency-setup';
     state.activeSection = target;
     els.sections.forEach((section) => {
       const active = section.dataset.adminSection === target;
@@ -1850,7 +1823,7 @@
     fillForm(user);
     renderDrivers();
     const initialHash = window.location.hash ? window.location.hash.slice(1) : '';
-    setActiveSection(hasSection(initialHash) ? initialHash : 'overview');
+    setActiveSection(hasSection(initialHash) ? initialHash : 'agency-setup');
     if (els.loading) els.loading.hidden = true;
     if (els.dashboard) els.dashboard.hidden = false;
     document.body.dataset.role = 'admin';
