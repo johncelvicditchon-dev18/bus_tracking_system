@@ -1022,35 +1022,38 @@
     const approving = state.memberReviewingKey === approvingKey;
     const decliningKey = `${member.id}:rejected`;
     const declining = state.memberReviewingKey === decliningKey;
-    const approved = status === 'approved';
 
     if (member.isOwner) {
       actions.appendChild(createElement('span', 'driver-empty-value', '—'));
-    } else if (status === 'pending') {
-      const approveBtn = createElement(
-        'button',
-        `admin-review-btn is-approve${approving ? ' is-loading' : ''}`,
-        approving ? 'APPROVING…' : 'APPROVED'
-      );
-      approveBtn.type = 'button';
-      approveBtn.dataset.memberAction = 'approved';
-      approveBtn.dataset.memberId = member.id;
-      approveBtn.disabled = busy;
-      approveBtn.setAttribute('aria-label', `Approve ${member.name}`);
+    } else {
+      // Every administrator shares the same actions; pending members also
+      // get the approval controls until they are approved.
+      if (status === 'pending') {
+        const approveBtn = createElement(
+          'button',
+          `admin-review-btn is-approve${approving ? ' is-loading' : ''}`,
+          approving ? 'APPROVING…' : 'APPROVED'
+        );
+        approveBtn.type = 'button';
+        approveBtn.dataset.memberAction = 'approved';
+        approveBtn.dataset.memberId = member.id;
+        approveBtn.disabled = busy;
+        approveBtn.setAttribute('aria-label', `Approve ${member.name}`);
 
-      const declineBtn = createElement(
-        'button',
-        `admin-review-btn is-delete${declining ? ' is-loading' : ''}`,
-        declining ? 'DECLINING…' : 'DECLINE'
-      );
-      declineBtn.type = 'button';
-      declineBtn.dataset.memberAction = 'rejected';
-      declineBtn.dataset.memberId = member.id;
-      declineBtn.disabled = busy;
-      declineBtn.setAttribute('aria-label', `Decline ${member.name}`);
+        const declineBtn = createElement(
+          'button',
+          `admin-review-btn is-delete${declining ? ' is-loading' : ''}`,
+          declining ? 'DECLINING…' : 'DECLINE'
+        );
+        declineBtn.type = 'button';
+        declineBtn.dataset.memberAction = 'rejected';
+        declineBtn.dataset.memberId = member.id;
+        declineBtn.disabled = busy;
+        declineBtn.setAttribute('aria-label', `Decline ${member.name}`);
 
-      actions.append(approveBtn, declineBtn);
-    } else if (approved) {
+        actions.append(approveBtn, declineBtn);
+      }
+
       const editBtn = createElement('button', 'admin-review-btn is-edit', 'EDIT');
       editBtn.type = 'button';
       editBtn.dataset.memberAction = 'edit';
@@ -1066,8 +1069,6 @@
       deleteBtn.setAttribute('aria-label', `Remove ${member.name}`);
 
       actions.append(editBtn, deleteBtn);
-    } else {
-      actions.appendChild(createElement('span', 'driver-empty-value', '—'));
     }
 
     actionCell.appendChild(actions);

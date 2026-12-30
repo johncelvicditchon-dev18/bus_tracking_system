@@ -2535,7 +2535,7 @@ button.admin-account-avatar:focus-visible {
 }
 
 .account-members-table {
-  min-width: 560px;
+  min-width: 640px;
 }
 
 .admin-member-status {
