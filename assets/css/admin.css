@@ -1327,6 +1327,12 @@ button.admin-account-avatar:focus-visible {
   border-top: 1px solid #edf1f6;
 }
 
+.admin-form-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .admin-save-status {
   flex: 1;
   min-width: 110px;
@@ -2990,6 +2996,11 @@ button.admin-account-avatar:focus-visible {
   }
 
   .admin-form-footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .admin-form-footer-actions {
     flex-direction: column-reverse;
     align-items: stretch;
   }

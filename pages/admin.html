@@ -21,12 +21,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/styles.css?v=47">
-  <link rel="stylesheet" href="../assets/css/auth.css?v=47">
-  <link rel="stylesheet" href="../assets/css/admin.css?v=47">
+  <link rel="stylesheet" href="../assets/css/styles.css?v=48">
+  <link rel="stylesheet" href="../assets/css/auth.css?v=48">
+  <link rel="stylesheet" href="../assets/css/admin.css?v=48">
   <script src="../assets/js/firebase-config.js" defer></script>
-  <script src="../assets/js/backend.js?v=47" defer></script>
-  <script src="../assets/js/admin.js?v=47" defer></script>
+  <script src="../assets/js/backend.js?v=48" defer></script>
+  <script src="../assets/js/admin.js?v=48" defer></script>
   <script src="../assets/js/pwa.js" defer></script>
 </head>
 <body class="auth-page admin-page" data-auth-page="admin">
@@ -155,7 +155,7 @@
             </div>
 
             <section class="admin-card admin-card--agency" aria-labelledby="agency-form-title">
-              <div class="admin-card-head">
+              <div class="admin-card-head admin-card-head--split">
                 <span class="admin-card-icon" aria-hidden="true">
                   <svg class="icon"><use href="#i-bus"></use></svg>
                 </span>
@@ -163,6 +163,10 @@
                   <h2 id="agency-form-title">Agency details</h2>
                   <p>Keep your agency information up to date.</p>
                 </div>
+                <button type="button" id="agency-edit-btn" class="admin-refresh-btn" aria-controls="agency-edit-panel" aria-expanded="false">
+                  <svg class="icon" aria-hidden="true"><use href="#i-upload"></use></svg>
+                  <span>Edit</span>
+                </button>
               </div>
 
               <div class="admin-summary" id="agency-summary" data-state="empty">
@@ -176,6 +180,7 @@
                 </div>
               </div>
 
+              <div id="agency-edit-panel" hidden>
               <form id="agency-form" class="admin-form" novalidate>
                   <div class="auth-field" data-field="agencyName">
                     <div class="auth-field-label-row">
@@ -220,13 +225,17 @@
 
                   <div class="admin-form-footer">
                     <p id="agency-save-status" class="admin-save-status" role="status" aria-live="polite"></p>
-                    <button type="submit" id="agency-save" class="auth-submit admin-save-btn">
-                      <span class="spinner" aria-hidden="true"></span>
-                      <span id="agency-save-label">Save agency setup</span>
-                      <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>
-                    </button>
+                    <div class="admin-form-footer-actions">
+                      <button type="button" id="agency-edit-cancel" class="admin-dialog-btn">Cancel</button>
+                      <button type="submit" id="agency-save" class="auth-submit admin-save-btn">
+                        <span class="spinner" aria-hidden="true"></span>
+                        <span id="agency-save-label">Save agency setup</span>
+                        <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>
+                      </button>
+                    </div>
                   </div>
                 </form>
+              </div>
 
                 <div class="admin-agency-counts" aria-label="Approved members">
                   <div class="admin-agency-count">

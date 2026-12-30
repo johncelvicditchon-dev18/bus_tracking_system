@@ -112,6 +112,9 @@
     profileConfirmPassword: $('#admin-profile-confirm-password'),
     profilePasswordBtn: $('#admin-profile-password-btn'),
     form: $('#agency-form'),
+    agencyEditBtn: $('#agency-edit-btn'),
+    agencyEditPanel: $('#agency-edit-panel'),
+    agencyEditCancel: $('#agency-edit-cancel'),
     nameField: $('.auth-field[data-field="agencyName"]'),
     nameInput: $('#agency-name'),
     nameError: $('#agency-name-error'),
@@ -1326,6 +1329,42 @@
     setMembersFeedback('success', `Removed ${removedName} from your agency.`);
   }
 
+  /* ------------------------------------------------------------------------
+     Agency edit toggle
+     ------------------------------------------------------------------------ */
+
+  function resetAgencyEditForm() {
+    state.logo = state.savedLogo;
+    if (els.nameInput) els.nameInput.value = state.savedName;
+    setNameError('');
+    setLogoError('');
+    hideTopError();
+    renderDraftLogo();
+    setSaveStatus('', '');
+  }
+
+  function openAgencyEdit() {
+    if (!els.agencyEditPanel) return;
+    resetAgencyEditForm();
+    els.agencyEditPanel.hidden = false;
+    if (els.agencyEditBtn) {
+      els.agencyEditBtn.hidden = true;
+      els.agencyEditBtn.setAttribute('aria-expanded', 'true');
+    }
+    window.setTimeout(() => {
+      if (els.nameInput && !els.nameInput.disabled) els.nameInput.focus();
+    }, 30);
+  }
+
+  function collapseAgencyEdit() {
+    if (!els.agencyEditPanel) return;
+    els.agencyEditPanel.hidden = true;
+    if (els.agencyEditBtn) {
+      els.agencyEditBtn.hidden = false;
+      els.agencyEditBtn.setAttribute('aria-expanded', 'false');
+    }
+  }
+
   function isDirty() {
     const name = normalizeName(els.nameInput ? els.nameInput.value : '');
     return name !== state.savedName || (state.logo || null) !== (state.savedLogo || null);
@@ -1429,6 +1468,7 @@
       hideWelcome();
       setSaveStatus('saved', 'Agency setup saved.');
       renderDrivers();
+      collapseAgencyEdit();
       loadDrivers({ force: true, silent: true });
     } catch (error) {
       if (isAuthError(error)) {
@@ -1568,6 +1608,16 @@
      ------------------------------------------------------------------------ */
 
   if (els.form) els.form.addEventListener('submit', handleSubmit);
+
+  if (els.agencyEditBtn) {
+    els.agencyEditBtn.addEventListener('click', openAgencyEdit);
+  }
+  if (els.agencyEditCancel) {
+    els.agencyEditCancel.addEventListener('click', () => {
+      resetAgencyEditForm();
+      collapseAgencyEdit();
+    });
+  }
 
   if (els.driversRefresh) {
     els.driversRefresh.addEventListener('click', () => {
