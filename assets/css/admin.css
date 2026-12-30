@@ -2128,6 +2128,7 @@ button.admin-account-avatar:focus-visible {
 .admin-dialog {
   width: min(430px, calc(100vw - 28px));
   max-height: calc(100vh - 28px);
+  max-height: calc(100dvh - 28px);
   padding: 0;
   border: 0;
   border-radius: 20px;
@@ -2135,11 +2136,63 @@ button.admin-account-avatar:focus-visible {
   color: #1c2a40;
   box-shadow: 0 28px 70px rgba(8, 23, 54, 0.28);
   overflow: auto;
+  /* Scrolling stays inside the panel instead of chaining to the page. */
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #b9c6da transparent;
 }
 
 .admin-dialog::backdrop {
   background: rgba(8, 23, 54, 0.55);
   backdrop-filter: blur(3px);
+}
+
+/* Slim scrollbar for the dialog panel (WebKit / Chromium). */
+.admin-dialog::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.admin-dialog::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.admin-dialog::-webkit-scrollbar-thumb {
+  background: #bcc9dd;
+  border-radius: 999px;
+}
+
+.admin-dialog::-webkit-scrollbar-thumb:hover {
+  background: #9dacc4;
+}
+
+.admin-dialog::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Profile popup: a little wider, with the title row pinned while the
+   profile and change-password content scrolls beneath it. */
+#admin-profile-dialog {
+  width: min(470px, calc(100vw - 28px));
+}
+
+#admin-profile-dialog .admin-dialog-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: -20px -20px 15px;
+  padding: 20px 20px 13px;
+  background: #ffffff;
+  border-bottom: 1px solid #edf1f7;
+}
+
+#admin-profile-dialog::after {
+  content: "";
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: block;
+  height: 0;
 }
 
 .admin-dialog-form {
@@ -2843,7 +2896,8 @@ button.admin-account-avatar:focus-visible {
     flex-wrap: wrap;
   }
 
-  .admin-dialog {
+  .admin-dialog,
+  #admin-profile-dialog {
     width: calc(100vw - 24px);
   }
 
