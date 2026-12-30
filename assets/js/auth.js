@@ -53,9 +53,21 @@
   });
 
   const agencySelect = document.getElementById('agency-select');
+  const agencyPicker = document.getElementById('agency-picker');
+  const agencyTrigger = document.getElementById('agency-trigger');
+  const agencyTriggerLogo = document.getElementById('agency-trigger-logo');
+  const agencyTriggerName = document.getElementById('agency-trigger-name');
+  const agencyTriggerMeta = document.getElementById('agency-trigger-meta');
+  const agencyMenu = document.getElementById('agency-menu');
   const agencyError = document.getElementById('agency-error');
   const agencyField = document.getElementById('agency-field');
   const agencyNote = document.getElementById('agency-note');
+  const AGENCY_NEW_OPTION = { id: 'new', agencyName: 'NEW AGENCY', agencyLogo: null };
+  const AGENCY_NEW_META = 'Create and set up a new agency';
+  const AGENCY_JOIN_META = 'Join this agency';
+  let agencyOptions = [AGENCY_NEW_OPTION];
+  let agencyMenuOpen = false;
+  let agenciesBusy = false;
   let agenciesLoaded = false;
   let agenciesPromise = null;
 
@@ -150,7 +162,7 @@
       agencyError.hidden = !hasError;
     }
     if (agencyField) agencyField.classList.toggle('has-error', hasError);
-    if (agencySelect) agencySelect.setAttribute('aria-invalid', hasError ? 'true' : 'false');
+    if (agencyTrigger) agencyTrigger.setAttribute('aria-invalid', hasError ? 'true' : 'false');
   }
 
   function selectedAgencyId() {
@@ -158,9 +170,10 @@
   }
 
   function selectedAgencyName() {
-    if (!agencySelect || agencySelect.value === 'new') return '';
-    const option = agencySelect.options[agencySelect.selectedIndex];
-    return option ? option.textContent : '';
+    const id = selectedAgencyId();
+    if (id === 'new') return '';
+    const agency = agencyOptions.find((item) => item.id === id);
+    return agency ? agency.agencyName : '';
   }
 
   function setAgencyNote(parts) {
@@ -192,30 +205,186 @@
     }
   }
 
+  function safeAgencyLogoUrl(value) {
+    const src = String(value || '').trim();
+    if (!src) return '';
+    if (/^data:image\/(?:png|jpe?g|webp);base64,/i.test(src)) return src;
+    if (/^https?:\/\//i.test(src)) return src;
+    if (/^(?:\.{0,2}\/)/.test(src)) return src;
+    return '';
+  }
+
+  function agencyInitials(name) {
+    const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return 'A';
+    return parts.slice(0, 2).map((part) => part[0]).join('').toUpperCase();
+  }
+
+  function makeAuthIcon(symbolId, className) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', `icon${className ? ` ${className}` : ''}`);
+    svg.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', `#${symbolId}`);
+    svg.appendChild(use);
+    return svg;
+  }
+
+  function paintAgencyLogo(container, agency) {
+    if (!container) return;
+    const isNew = !agency || agency.id === 'new';
+    container.className = `auth-agency-logo${isNew ? ' auth-agency-logo--new' : ''}`;
+    container.replaceChildren();
+    if (isNew) {
+      container.appendChild(makeAuthIcon('i-plus'));
+      return;
+    }
+    const fallback = document.createElement('span');
+    fallback.className = 'auth-agency-logo-fallback';
+    fallback.textContent = agencyInitials(agency.agencyName);
+    const src = safeAgencyLogoUrl(agency.agencyLogo);
+    if (!src) {
+      container.appendChild(fallback);
+      return;
+    }
+    const img = document.createElement('img');
+    img.src = src;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.addEventListener('error', () => {
+      img.remove();
+      fallback.hidden = false;
+    });
+    fallback.hidden = true;
+    container.append(img, fallback);
+  }
+
+  function agencyMeta(agency) {
+    return agency.id === 'new' ? AGENCY_NEW_META : AGENCY_JOIN_META;
+  }
+
+  function renderAgencyTrigger() {
+    if (!agencyTrigger) return;
+    const id = selectedAgencyId();
+    const agency = agencyOptions.find((item) => item.id === id) || AGENCY_NEW_OPTION;
+    if (agencyTriggerName) agencyTriggerName.textContent = agency.id === 'new' ? 'NEW AGENCY' : agency.agencyName;
+    if (agencyTriggerMeta) {
+      agencyTriggerMeta.textContent = agenciesBusy && agency.id === 'new'
+        ? 'Loading agencies…'
+        : agencyMeta(agency);
+    }
+    paintAgencyLogo(agencyTriggerLogo, agency);
+  }
+
+  function renderAgencyMenu() {
+    if (!agencyMenu) return;
+    const current = selectedAgencyId();
+    agencyMenu.replaceChildren();
+    agencyOptions.forEach((agency) => {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.className = 'auth-agency-option';
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', agency.id === current ? 'true' : 'false');
+      option.dataset.value = agency.id;
+      option.tabIndex = -1;
+
+      const logo = document.createElement('span');
+      paintAgencyLogo(logo, agency);
+      const copy = document.createElement('span');
+      copy.className = 'auth-agency-option-copy';
+      const name = document.createElement('strong');
+      name.textContent = agency.id === 'new' ? 'NEW AGENCY' : agency.agencyName;
+      const meta = document.createElement('small');
+      meta.textContent = agencyMeta(agency);
+      copy.append(name, meta);
+      option.append(logo, copy, makeAuthIcon('i-check', 'auth-agency-option-check'));
+      option.addEventListener('click', () => {
+        chooseAgency(agency.id);
+        closeAgencyMenu(true);
+      });
+      agencyMenu.appendChild(option);
+    });
+  }
+
+  function agencyOptionButtons() {
+    return agencyMenu ? Array.from(agencyMenu.querySelectorAll('[role="option"]')) : [];
+  }
+
+  function focusAgencyOption(index) {
+    const buttons = agencyOptionButtons();
+    if (!buttons.length) return;
+    const bounded = Math.max(0, Math.min(buttons.length - 1, index));
+    buttons.forEach((button, buttonIndex) => {
+      button.classList.toggle('is-active', buttonIndex === bounded);
+    });
+    buttons[bounded].focus({ preventScroll: true });
+  }
+
+  function openAgencyMenu() {
+    if (!agencyMenu || !agencyTrigger || agencyMenuOpen) return;
+    agencyMenuOpen = true;
+    if (agencyPicker) agencyPicker.classList.add('is-open');
+    agencyTrigger.setAttribute('aria-expanded', 'true');
+    agencyMenu.hidden = false;
+    const selectedIndex = Math.max(0, agencyOptionButtons().findIndex((button) => button.dataset.value === selectedAgencyId()));
+    focusAgencyOption(selectedIndex);
+  }
+
+  function closeAgencyMenu(restoreFocus) {
+    if (!agencyMenuOpen) return;
+    agencyMenuOpen = false;
+    if (agencyPicker) agencyPicker.classList.remove('is-open');
+    if (agencyTrigger) agencyTrigger.setAttribute('aria-expanded', 'false');
+    if (agencyMenu) agencyMenu.hidden = true;
+    agencyOptionButtons().forEach((button) => button.classList.remove('is-active'));
+    if (restoreFocus && agencyTrigger) agencyTrigger.focus({ preventScroll: true });
+  }
+
+  function chooseAgency(id) {
+    if (!agencySelect) return;
+    const next = id && agencyOptions.some((agency) => agency.id === id) ? id : 'new';
+    if (agencySelect.value === next) {
+      renderAgencyTrigger();
+      return;
+    }
+    agencySelect.value = next;
+    agencySelect.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
   function populateAgencies(list) {
     if (!agencySelect) return;
     const current = selectedAgencyId();
-    agencySelect.textContent = '';
-    const newOption = document.createElement('option');
-    newOption.value = 'new';
-    newOption.textContent = 'NEW AGENCY';
-    agencySelect.appendChild(newOption);
-    list.forEach((agency) => {
+    const seen = new Set(['new']);
+    const normalized = [];
+    (Array.isArray(list) ? list : []).forEach((agency) => {
       if (!agency || !agency.id || !agency.agencyName) return;
-      const option = document.createElement('option');
-      option.value = String(agency.id);
-      option.textContent = agency.agencyName;
-      agencySelect.appendChild(option);
+      const id = String(agency.id).trim();
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      normalized.push({
+        id,
+        agencyName: String(agency.agencyName).trim(),
+        agencyLogo: agency.agencyLogo || null
+      });
     });
-    const hasCurrent = Array.from(agencySelect.options).some((option) => option.value === current);
-    agencySelect.value = hasCurrent ? current : 'new';
+    agencyOptions = [AGENCY_NEW_OPTION, ...normalized];
+    const hasCurrent = agencyOptions.some((agency) => agency.id === current);
+    const next = hasCurrent ? current : 'new';
+    agencySelect.value = next;
+    renderAgencyTrigger();
+    renderAgencyMenu();
   }
 
   function loadAgencies(force) {
-    if (!agencySelect || !Backend || typeof Backend.getAgencies !== 'function') return Promise.resolve();
+    if (!agencySelect || !agencyTrigger || !Backend || typeof Backend.getAgencies !== 'function') return Promise.resolve();
     if (agenciesLoaded && !force) return Promise.resolve();
     if (agenciesPromise && !force) return agenciesPromise;
-    agencySelect.setAttribute('aria-busy', 'true');
+    agenciesBusy = true;
+    if (agencyPicker) agencyPicker.classList.add('is-loading');
+    agencyTrigger.setAttribute('aria-busy', 'true');
+    renderAgencyTrigger();
     agenciesPromise = (async () => {
       try {
         const list = await Backend.getAgencies();
@@ -224,9 +393,12 @@
       } catch (error) {
         agenciesLoaded = false;
       } finally {
-        agencySelect.removeAttribute('aria-busy');
+        agenciesBusy = false;
+        if (agencyPicker) agencyPicker.classList.remove('is-loading');
+        agencyTrigger.removeAttribute('aria-busy');
         agenciesPromise = null;
       }
+      renderAgencyTrigger();
       updateAgencyNote();
       updateGoogleUi();
     })();
@@ -394,8 +566,68 @@
     agencySelect.addEventListener('change', () => {
       setAgencyError('');
       hideFormError();
+      renderAgencyTrigger();
+      renderAgencyMenu();
       updateAgencyNote();
       updateGoogleUi();
+    });
+    populateAgencies([]);
+  }
+
+  if (agencyTrigger && agencyMenu) {
+    agencyTrigger.addEventListener('click', () => {
+      if (agencyMenuOpen) {
+        closeAgencyMenu(false);
+        return;
+      }
+      renderAgencyMenu();
+      openAgencyMenu();
+    });
+    agencyTrigger.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      if (!agencyMenuOpen) {
+        renderAgencyMenu();
+        openAgencyMenu();
+        return;
+      }
+      const buttons = agencyOptionButtons();
+      if (!buttons.length) return;
+      const current = buttons.indexOf(document.activeElement);
+      const delta = event.key === 'ArrowDown' ? 1 : -1;
+      const next = current < 0
+        ? (event.key === 'ArrowDown' ? 0 : buttons.length - 1)
+        : (current + delta + buttons.length) % buttons.length;
+      focusAgencyOption(next);
+    });
+    agencyMenu.addEventListener('keydown', (event) => {
+      const buttons = agencyOptionButtons();
+      if (!buttons.length) return;
+      const current = buttons.indexOf(document.activeElement);
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const delta = event.key === 'ArrowDown' ? 1 : -1;
+        const next = current < 0 ? 0 : (current + delta + buttons.length) % buttons.length;
+        focusAgencyOption(next);
+      } else if (event.key === 'Home') {
+        event.preventDefault();
+        focusAgencyOption(0);
+      } else if (event.key === 'End') {
+        event.preventDefault();
+        focusAgencyOption(buttons.length - 1);
+      } else if (event.key === 'Tab') {
+        closeAgencyMenu(false);
+      }
+    });
+    document.addEventListener('pointerdown', (event) => {
+      if (!agencyMenuOpen) return;
+      if (agencyPicker && !agencyPicker.contains(event.target)) closeAgencyMenu(false);
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && agencyMenuOpen) {
+        event.preventDefault();
+        closeAgencyMenu(true);
+      }
     });
   }
 
@@ -405,6 +637,7 @@
       setAgencyError('');
       hideFormError();
       const role = selectedRole();
+      if (role !== 'admin') closeAgencyMenu(false);
       if (els.driverFields) els.driverFields.hidden = role !== 'driver';
       if (els.adminFields) els.adminFields.hidden = role !== 'admin';
       if (role === 'admin' && page === 'signup') loadAgencies();
@@ -469,7 +702,7 @@
       const firstRole = roleInputs[0];
       if (firstRole) firstRole.focus({ preventScroll: true });
     } else if (firstInvalid === 'agency') {
-      if (agencySelect) agencySelect.focus({ preventScroll: true });
+      if (agencyTrigger) agencyTrigger.focus({ preventScroll: true });
     } else if (firstInvalid) {
       fields[firstInvalid].input.focus({ preventScroll: true });
     }
@@ -516,7 +749,7 @@
     }
     if (code === 'AGENCY_NOT_FOUND' && values && values.role === 'admin') {
       setAgencyError(message);
-      if (agencySelect) agencySelect.focus({ preventScroll: true });
+      if (agencyTrigger) agencyTrigger.focus({ preventScroll: true });
       loadAgencies(true);
       return;
     }
