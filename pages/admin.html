@@ -21,12 +21,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/styles.css?v=42">
-  <link rel="stylesheet" href="../assets/css/auth.css?v=42">
-  <link rel="stylesheet" href="../assets/css/admin.css?v=42">
+  <link rel="stylesheet" href="../assets/css/styles.css?v=43">
+  <link rel="stylesheet" href="../assets/css/auth.css?v=43">
+  <link rel="stylesheet" href="../assets/css/admin.css?v=43">
   <script src="../assets/js/firebase-config.js" defer></script>
-  <script src="../assets/js/backend.js?v=42" defer></script>
-  <script src="../assets/js/admin.js?v=42" defer></script>
+  <script src="../assets/js/backend.js?v=43" defer></script>
+  <script src="../assets/js/admin.js?v=43" defer></script>
   <script src="../assets/js/pwa.js" defer></script>
 </head>
 <body class="auth-page admin-page" data-auth-page="admin">
@@ -461,7 +461,7 @@
   </dialog>
 
   <dialog id="admin-profile-dialog" class="admin-dialog" aria-labelledby="admin-profile-dialog-title">
-    <form id="admin-profile-form" class="admin-dialog-form" novalidate>
+    <div class="admin-dialog-form">
       <div class="admin-dialog-head">
         <div>
           <p class="admin-dialog-kicker">Your profile</p>
@@ -480,35 +480,58 @@
         </div>
       </div>
 
-      <div class="admin-dialog-fields">
-        <div class="admin-dialog-field">
-          <label for="admin-profile-name-input">Full name</label>
-          <input id="admin-profile-name-input" name="adminName" type="text" autocomplete="name" autocapitalize="words" spellcheck="false" maxlength="60" placeholder="Your full name" required>
+      <form id="admin-profile-form" novalidate>
+        <div class="admin-dialog-fields">
+          <div class="admin-dialog-field">
+            <label for="admin-profile-name-input">Full name</label>
+            <input id="admin-profile-name-input" name="adminName" type="text" autocomplete="name" autocapitalize="words" spellcheck="false" maxlength="60" placeholder="Your full name" required>
+          </div>
+          <div class="admin-dialog-readonly">
+            <span>Email address</span>
+            <strong id="admin-profile-email-readonly">—</strong>
+            <small>Sign-in email cannot be changed here.</small>
+          </div>
+          <div class="admin-dialog-readonly">
+            <span>Role</span>
+            <strong>Administrator</strong>
+            <small>Admin workspace only — the live map stays disabled.</small>
+          </div>
+          <div class="admin-dialog-readonly">
+            <span>Agency</span>
+            <strong id="admin-profile-agency">Not set up yet</strong>
+            <small>Managed in Agency setup.</small>
+          </div>
         </div>
-        <div class="admin-dialog-readonly">
-          <span>Email address</span>
-          <strong id="admin-profile-email-readonly">—</strong>
-          <small>Sign-in email cannot be changed here.</small>
-        </div>
-        <div class="admin-dialog-readonly">
-          <span>Role</span>
-          <strong>Administrator</strong>
-          <small>Admin workspace only — the live map stays disabled.</small>
-        </div>
-        <div class="admin-dialog-readonly">
-          <span>Agency</span>
-          <strong id="admin-profile-agency">Not set up yet</strong>
-          <small>Managed in Agency setup.</small>
-        </div>
-      </div>
 
-      <p id="admin-profile-error" class="admin-dialog-error" role="alert" hidden></p>
+        <p id="admin-profile-error" class="admin-dialog-error" role="alert" hidden></p>
 
-      <div class="admin-dialog-actions">
-        <button type="button" class="admin-dialog-btn" id="admin-profile-dialog-cancel">Cancel</button>
-        <button type="submit" class="admin-dialog-btn admin-dialog-btn--primary" id="admin-profile-dialog-save">Save changes</button>
-      </div>
-    </form>
+        <div class="admin-dialog-actions">
+          <button type="button" class="admin-dialog-btn" id="admin-profile-dialog-cancel">Cancel</button>
+          <button type="submit" class="admin-dialog-btn admin-dialog-btn--primary" id="admin-profile-dialog-save">Save changes</button>
+        </div>
+      </form>
+
+      <form id="admin-profile-password-form" class="admin-password-block" novalidate>
+        <p class="admin-password-title">Change password</p>
+        <div class="admin-dialog-fields">
+          <div class="admin-dialog-field">
+            <label for="admin-profile-current-password">Current password</label>
+            <input id="admin-profile-current-password" name="currentPassword" type="password" autocomplete="current-password" placeholder="Enter your current password">
+          </div>
+          <div class="admin-dialog-field">
+            <label for="admin-profile-new-password">New password</label>
+            <input id="admin-profile-new-password" name="newPassword" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters">
+          </div>
+          <div class="admin-dialog-field">
+            <label for="admin-profile-confirm-password">Confirm new password</label>
+            <input id="admin-profile-confirm-password" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" placeholder="Repeat the new password">
+          </div>
+        </div>
+        <div class="admin-password-actions">
+          <button type="submit" class="admin-dialog-btn admin-dialog-btn--primary" id="admin-profile-password-btn">Update password</button>
+        </div>
+      </form>
+    </div>
   </dialog>
 
   <dialog id="admin-member-dialog" class="admin-dialog" aria-labelledby="admin-member-dialog-title">

@@ -2391,6 +2391,36 @@ button.admin-account-avatar:focus-visible {
   white-space: nowrap;
 }
 
+/* Change-password block inside the profile popup */
+
+.admin-password-block {
+  display: grid;
+  gap: 12px;
+  padding: 14px 15px;
+  border-radius: 14px;
+  background: #f8fafc;
+  border: 1px solid #e3eaf4;
+}
+
+.admin-password-title {
+  margin: 0;
+  color: #16233a;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.admin-password-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.admin-dialog-error[data-kind="success"] {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #047857;
+}
+
 /* Joined-accounts table (Account tab) */
 
 .admin-card--members {

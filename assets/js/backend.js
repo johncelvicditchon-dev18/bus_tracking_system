@@ -1210,6 +1210,35 @@
       return { ...profile, name: nextName };
     },
 
+    async changePassword(payload) {
+      const instance = await loadFirebase();
+      const fbUser = requireFirebaseUser(instance);
+      const currentPassword = String((payload && payload.currentPassword) || '');
+      const newPassword = String((payload && payload.newPassword) || '');
+      if (!currentPassword) throw makeError('Enter your current password.', 400, 'INVALID_PASSWORD');
+      validatePassword(newPassword, { strict: true });
+      const hasPasswordProvider = (fbUser.providerData || []).some((entry) => entry && entry.providerId === 'password');
+      if (!hasPasswordProvider) {
+        throw makeError('This account signs in with Google. Change your password from your Google Account settings instead.', 400, 'GOOGLE_ACCOUNT');
+      }
+      try {
+        const credential = instance.authMod.EmailAuthProvider.credential(fbUser.email, currentPassword);
+        await instance.authMod.reauthenticateWithCredential(fbUser, credential);
+        await instance.authMod.updatePassword(fbUser, newPassword);
+      } catch (error) {
+        const rawCode = String((error && error.code) || '');
+        const rawMessage = String((error && error.message) || '');
+        if (/requires-recent-login/i.test(rawCode) || /requires-recent-login/i.test(rawMessage)) {
+          throw makeError('For security, sign out and sign in again, then change your password.', 401, 'RECENT_LOGIN_REQUIRED');
+        }
+        if (/invalid-credential|wrong-password|invalid-login-credentials/i.test(rawCode)) {
+          throw makeError('Your current password is incorrect.', 401, 'INVALID_CREDENTIALS');
+        }
+        throw firebaseError(error);
+      }
+      return true;
+    },
+
     async setAgencyProfile(payload) {
       const instance = await loadFirebase();
       const user = requireFirebaseUser(instance);
@@ -2020,6 +2049,16 @@
       const data = await request('/profile', { method: 'POST', body: { name } });
       return data.user;
     },
+    async changePassword(payload) {
+      await request('/profile/password', {
+        method: 'POST',
+        body: {
+          currentPassword: payload && payload.currentPassword,
+          newPassword: payload && payload.newPassword
+        }
+      });
+      return true;
+    },
     async setAgencyProfile(payload) {
       const data = await request('/admin/agency', {
         method: 'POST',
@@ -2598,6 +2637,27 @@
       }
       return publicUser(stored);
     },
+    async changePassword(payload) {
+      const user = currentLocalUser();
+      if (!user) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
+      const currentPassword = String((payload && payload.currentPassword) || '');
+      const newPassword = String((payload && payload.newPassword) || '');
+      if (!currentPassword) throw makeError('Enter your current password.', 400, 'INVALID_PASSWORD');
+      const currentHash = await hashPassword(currentPassword, user.salt || '');
+      if (currentHash !== user.passwordHash) {
+        throw makeError('Your current password is incorrect.', 401, 'INVALID_CREDENTIALS');
+      }
+      validatePassword(newPassword, { strict: true });
+      const users = readUsers();
+      const stored = users.find((item) => item.id === user.id);
+      if (!stored) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
+      const salt = randomSalt();
+      stored.salt = salt;
+      stored.passwordHash = await hashPassword(newPassword, salt);
+      stored.updatedAt = Date.now();
+      writeUsers(users);
+      return publicUser(stored);
+    },
     async setAgencyProfile(payload) {
       const user = currentLocalUser();
       if (!user) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
@@ -3055,6 +3115,7 @@
     logout: (...args) => active().logout(...args),
     setBusPlate: (...args) => active().setBusPlate(...args),
     setName: (...args) => active().setName(...args),
+    changePassword: (...args) => active().changePassword(...args),
     setAgencyProfile: (...args) => active().setAgencyProfile(...args),
     getAgencies: (...args) => active().getAgencies(...args),
     setDriverAgency: (...args) => active().setDriverAgency(...args),

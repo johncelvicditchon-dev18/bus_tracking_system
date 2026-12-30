@@ -19,6 +19,8 @@
   const MAX_LOGO_BYTES = 600 * 1024;
   const LOGO_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
   const LOGO_DATA_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+  const PASSWORD_RE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9\s]).{8,128}$/;
+  const PASSWORD_MESSAGE = 'Password must contain at least 8 characters, including uppercase, lowercase, a number, and a special character.';
 
   const els = {
     loading: $('#admin-loading'),
@@ -102,6 +104,11 @@
     profileError: $('#admin-profile-error'),
     profileCancel: $('#admin-profile-dialog-cancel'),
     profileSave: $('#admin-profile-dialog-save'),
+    profilePasswordForm: $('#admin-profile-password-form'),
+    profileCurrentPassword: $('#admin-profile-current-password'),
+    profileNewPassword: $('#admin-profile-new-password'),
+    profileConfirmPassword: $('#admin-profile-confirm-password'),
+    profilePasswordBtn: $('#admin-profile-password-btn'),
     form: $('#agency-form'),
     nameField: $('.auth-field[data-field="agencyName"]'),
     nameInput: $('#agency-name'),
@@ -151,6 +158,7 @@
     driverDialogBusy: false,
     driversPollTimer: null,
     profileSaving: false,
+    profilePasswordBusy: false,
     admins: [],
     adminsLoaded: false,
     adminsLoading: false,
@@ -801,27 +809,43 @@
      Account profile popup
      ------------------------------------------------------------------------ */
 
-  function setProfileError(message) {
+  function setProfileError(message, kind) {
     if (!els.profileError) return;
     els.profileError.textContent = message || '';
     els.profileError.hidden = !message;
+    if (message) els.profileError.dataset.kind = kind || 'error';
+    else els.profileError.removeAttribute('data-kind');
   }
 
   function updateProfileBusy() {
-    const busy = state.profileSaving;
+    const busy = state.profileSaving || state.profilePasswordBusy;
     if (els.profileSave) {
       els.profileSave.disabled = busy;
-      els.profileSave.textContent = busy ? 'Saving…' : 'Save changes';
+      els.profileSave.textContent = state.profileSaving ? 'Saving…' : 'Save changes';
+    }
+    if (els.profilePasswordBtn) {
+      els.profilePasswordBtn.disabled = busy;
+      els.profilePasswordBtn.textContent = state.profilePasswordBusy ? 'Updating…' : 'Update password';
     }
     if (els.profileCancel) els.profileCancel.disabled = busy;
     if (els.profileDialogClose) els.profileDialogClose.disabled = busy;
     if (els.profileNameInput) els.profileNameInput.disabled = busy;
+    if (els.profileCurrentPassword) els.profileCurrentPassword.disabled = busy;
+    if (els.profileNewPassword) els.profileNewPassword.disabled = busy;
+    if (els.profileConfirmPassword) els.profileConfirmPassword.disabled = busy;
+  }
+
+  function clearProfilePasswordFields() {
+    if (els.profileCurrentPassword) els.profileCurrentPassword.value = '';
+    if (els.profileNewPassword) els.profileNewPassword.value = '';
+    if (els.profileConfirmPassword) els.profileConfirmPassword.value = '';
   }
 
   function openProfileDialog() {
-    if (!els.profileDialog || !state.user || state.profileSaving) return;
+    if (!els.profileDialog || !state.user || state.profileSaving || state.profilePasswordBusy) return;
     const user = state.user;
     if (els.profileNameInput) els.profileNameInput.value = user.name || '';
+    clearProfilePasswordFields();
     setProfileError('');
     renderProfileIdentity();
     updateProfileBusy();
@@ -836,7 +860,7 @@
   }
 
   function closeProfileDialog() {
-    if (!els.profileDialog || state.profileSaving) return;
+    if (!els.profileDialog || state.profileSaving || state.profilePasswordBusy) return;
     if (typeof els.profileDialog.close === 'function' && els.profileDialog.open) {
       els.profileDialog.close();
     } else {
@@ -880,6 +904,52 @@
       updateProfileBusy();
     }
     closeProfileDialog();
+  }
+
+  async function handleProfilePasswordChange(event) {
+    event.preventDefault();
+    if (state.profilePasswordBusy || state.profileSaving || !state.user || !Backend) return;
+    const currentPassword = els.profileCurrentPassword ? els.profileCurrentPassword.value : '';
+    const newPassword = els.profileNewPassword ? els.profileNewPassword.value : '';
+    const confirmPassword = els.profileConfirmPassword ? els.profileConfirmPassword.value : '';
+    if (!currentPassword) {
+      setProfileError('Enter your current password.');
+      if (els.profileCurrentPassword) els.profileCurrentPassword.focus();
+      return;
+    }
+    if (!PASSWORD_RE.test(newPassword)) {
+      setProfileError(PASSWORD_MESSAGE);
+      if (els.profileNewPassword) els.profileNewPassword.focus();
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setProfileError('New password and confirmation do not match.');
+      if (els.profileConfirmPassword) els.profileConfirmPassword.focus();
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setProfileError('Choose a new password different from your current one.');
+      if (els.profileNewPassword) els.profileNewPassword.focus();
+      return;
+    }
+    state.profilePasswordBusy = true;
+    updateProfileBusy();
+    setProfileError('');
+    try {
+      await Backend.changePassword({ currentPassword, newPassword });
+      if (!state.user || state.user.role !== 'admin') return;
+      clearProfilePasswordFields();
+      setProfileError('Password updated.', 'success');
+    } catch (error) {
+      if (error && (error.code === 'UNAUTHENTICATED' || error.code === 'RECENT_LOGIN_REQUIRED')) {
+        window.location.replace(LOGIN_URL);
+        return;
+      }
+      setProfileError((error && error.message) || 'Could not change your password. Please try again.');
+    } finally {
+      state.profilePasswordBusy = false;
+      updateProfileBusy();
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -1551,6 +1621,9 @@
   }
   if (els.profileForm) {
     els.profileForm.addEventListener('submit', handleProfileSubmit);
+  }
+  if (els.profilePasswordForm) {
+    els.profilePasswordForm.addEventListener('submit', handleProfilePasswordChange);
   }
   if (els.profileCancel) {
     els.profileCancel.addEventListener('click', closeProfileDialog);

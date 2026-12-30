@@ -649,6 +649,22 @@ async function handleApi(req, res, pathname) {
     return sendJson(res, 200, { user: publicUser(user) });
   }
 
+  if (method === 'POST' && pathname === '/api/profile/password') {
+    const user = requireUser(req);
+    const body = await readJsonBody(req);
+    const currentPassword = String(body.currentPassword || '');
+    if (!currentPassword || !verifyPassword(currentPassword, user)) {
+      throw new HttpError(401, 'Your current password is incorrect.', 'INVALID_CREDENTIALS');
+    }
+    const newPassword = validatePassword(body.newPassword);
+    const salt = crypto.randomBytes(16).toString('hex');
+    user.salt = salt;
+    user.passwordHash = hashPassword(newPassword, salt);
+    user.updatedAt = Date.now();
+    saveDb();
+    return sendJson(res, 200, { user: publicUser(user) });
+  }
+
   if (method === 'POST' && pathname === '/api/admin/agency') {
     const user = requireAdmin(req);
     const body = await readJsonBody(req, AGENCY_BODY_BYTES);
