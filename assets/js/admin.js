@@ -74,6 +74,23 @@
     accountName: $('#account-name'),
     accountEmail: $('#account-email'),
     accountAgency: $('#account-agency'),
+    accountMembersRefresh: $('#account-members-refresh'),
+    accountMembersSubtitle: $('#account-members-subtitle'),
+    accountMembersEmpty: $('#account-members-empty'),
+    accountMembersTableWrap: $('#account-members-table-wrap'),
+    accountMembersList: $('#account-members-list'),
+    profileDialog: $('#admin-profile-dialog'),
+    profileForm: $('#admin-profile-form'),
+    profileDialogClose: $('#admin-profile-dialog-close'),
+    profileAvatar: $('#admin-profile-avatar'),
+    profileName: $('#admin-profile-name'),
+    profileEmail: $('#admin-profile-email'),
+    profileEmailReadonly: $('#admin-profile-email-readonly'),
+    profileNameInput: $('#admin-profile-name-input'),
+    profileAgency: $('#admin-profile-agency'),
+    profileError: $('#admin-profile-error'),
+    profileCancel: $('#admin-profile-dialog-cancel'),
+    profileSave: $('#admin-profile-dialog-save'),
     form: $('#agency-form'),
     nameField: $('.auth-field[data-field="agencyName"]'),
     nameInput: $('#agency-name'),
@@ -121,7 +138,9 @@
     driverDialogMode: '',
     driverDialogDriverId: '',
     driverDialogBusy: false,
-    driversPollTimer: null
+    driversPollTimer: null,
+    profileSaving: false,
+    membersRenderKey: ''
   };
 
   /* ------------------------------------------------------------------------
@@ -273,6 +292,18 @@
     if (els.email) els.email.textContent = user.email || '';
     if (els.accountName) els.accountName.textContent = user.name || 'Administrator';
     if (els.accountEmail) els.accountEmail.textContent = user.email || '—';
+    renderProfileIdentity();
+  }
+
+  function renderProfileIdentity() {
+    const user = state.user;
+    if (!user) return;
+    const initials = initialsOf(user.name, user.email);
+    if (els.profileAvatar) els.profileAvatar.textContent = initials;
+    if (els.profileName) els.profileName.textContent = user.name || 'Administrator';
+    if (els.profileEmail) els.profileEmail.textContent = user.email || '—';
+    if (els.profileEmailReadonly) els.profileEmailReadonly.textContent = user.email || '—';
+    if (els.profileAgency) els.profileAgency.textContent = user.agencyName || 'Not set up yet';
   }
 
   function renderDraftLogo() {
@@ -567,6 +598,7 @@
   }
 
   function renderDrivers() {
+    renderAccountMembers();
     const drivers = state.drivers;
     const pendingCount = drivers.filter((driver) => driver.agencyApprovalStatus === 'pending').length;
     const approvedCount = drivers.filter((driver) => driver.agencyApprovalStatus === 'approved').length;
@@ -743,6 +775,175 @@
     if (state.driversPollTimer === null) return;
     window.clearInterval(state.driversPollTimer);
     state.driversPollTimer = null;
+  }
+
+  /* ------------------------------------------------------------------------
+     Account profile popup
+     ------------------------------------------------------------------------ */
+
+  function setProfileError(message) {
+    if (!els.profileError) return;
+    els.profileError.textContent = message || '';
+    els.profileError.hidden = !message;
+  }
+
+  function updateProfileBusy() {
+    const busy = state.profileSaving;
+    if (els.profileSave) {
+      els.profileSave.disabled = busy;
+      els.profileSave.textContent = busy ? 'Saving…' : 'Save changes';
+    }
+    if (els.profileCancel) els.profileCancel.disabled = busy;
+    if (els.profileDialogClose) els.profileDialogClose.disabled = busy;
+    if (els.profileNameInput) els.profileNameInput.disabled = busy;
+  }
+
+  function openProfileDialog() {
+    if (!els.profileDialog || !state.user || state.profileSaving) return;
+    const user = state.user;
+    if (els.profileNameInput) els.profileNameInput.value = user.name || '';
+    setProfileError('');
+    renderProfileIdentity();
+    updateProfileBusy();
+    if (typeof els.profileDialog.showModal === 'function') {
+      if (!els.profileDialog.open) els.profileDialog.showModal();
+    } else {
+      els.profileDialog.setAttribute('open', '');
+    }
+    window.setTimeout(() => {
+      if (els.profileNameInput) els.profileNameInput.focus();
+    }, 30);
+  }
+
+  function closeProfileDialog() {
+    if (!els.profileDialog || state.profileSaving) return;
+    if (typeof els.profileDialog.close === 'function' && els.profileDialog.open) {
+      els.profileDialog.close();
+    } else {
+      els.profileDialog.removeAttribute('open');
+    }
+    setProfileError('');
+  }
+
+  async function handleProfileSubmit(event) {
+    event.preventDefault();
+    if (state.profileSaving || !state.user || !Backend) return;
+    const name = normalizeName(els.profileNameInput ? els.profileNameInput.value : '');
+    if (name.length < 2 || name.length > 60) {
+      setProfileError('Enter your full name (2–60 characters).');
+      if (els.profileNameInput) els.profileNameInput.focus();
+      return;
+    }
+    state.profileSaving = true;
+    updateProfileBusy();
+    setProfileError('');
+    try {
+      const updated = await Backend.setName(name);
+      if (!state.user || state.user.role !== 'admin') return;
+      state.user = {
+        ...state.user,
+        ...(updated && typeof updated === 'object' ? updated : {}),
+        name: updated && updated.name ? updated.name : name
+      };
+      renderAccount();
+      renderSummary(state.user);
+      renderDrivers();
+    } catch (error) {
+      if (isAuthError(error)) {
+        window.location.replace(LOGIN_URL);
+        return;
+      }
+      setProfileError((error && error.message) || 'Could not update your profile. Please try again.');
+      return;
+    } finally {
+      state.profileSaving = false;
+      updateProfileBusy();
+    }
+    closeProfileDialog();
+  }
+
+  /* ------------------------------------------------------------------------
+     Accounts that joined the agency
+     ------------------------------------------------------------------------ */
+
+  const MEMBER_STATUS_ORDER = { approved: 0, pending: 1, rejected: 2, none: 3 };
+
+  function memberStatusLabel(status) {
+    if (status === 'approved') return 'Joined';
+    if (status === 'pending') return 'Pending';
+    if (status === 'rejected') return 'Rejected';
+    return 'Not requested';
+  }
+
+  function buildMemberRow(member) {
+    const status = normalizeDriverStatus(member.agencyApprovalStatus);
+    const row = createElement('tr', 'driver-request');
+    row.dataset.status = status;
+
+    const nameCell = createElement('td', 'driver-cell driver-cell--name');
+    const nameText = createElement('strong', 'driver-row-name', member.name || 'Unknown driver');
+    nameText.title = member.name || 'Unknown driver';
+    nameCell.appendChild(nameText);
+
+    const emailCell = createElement('td', 'driver-cell driver-cell--email');
+    const emailText = createElement('span', 'driver-row-email', member.email || '—');
+    emailText.title = member.email || '';
+    emailCell.appendChild(emailText);
+
+    const statusCell = createElement('td', 'driver-cell driver-cell--status');
+    statusCell.appendChild(
+      createElement('span', 'admin-member-status', memberStatusLabel(status))
+    );
+    statusCell.dataset.status = status;
+
+    const joinedCell = createElement('td', 'driver-cell driver-cell--joined');
+    const joinedAt = member.agencyReviewedAt || member.agencyRequestedAt;
+    joinedCell.appendChild(createElement('span', 'driver-row-email', formatRequestTime(joinedAt)));
+
+    row.append(nameCell, emailCell, statusCell, joinedCell);
+    return row;
+  }
+
+  function renderAccountMembers() {
+    const members = state.drivers.slice().sort((a, b) => {
+      const byStatus = (MEMBER_STATUS_ORDER[normalizeDriverStatus(a.agencyApprovalStatus)] || 9)
+        - (MEMBER_STATUS_ORDER[normalizeDriverStatus(b.agencyApprovalStatus)] || 9);
+      if (byStatus !== 0) return byStatus;
+      const aJoined = a.agencyReviewedAt || a.agencyRequestedAt || 0;
+      const bJoined = b.agencyReviewedAt || b.agencyRequestedAt || 0;
+      return bJoined - aJoined;
+    });
+    const hasAgency = Boolean(state.user && state.user.agencyName);
+
+    if (els.accountMembersSubtitle) {
+      els.accountMembersSubtitle.textContent = hasAgency
+        ? `Driver accounts linked to ${state.user.agencyName}.`
+        : 'Driver accounts linked to your agency.';
+    }
+
+    if (els.accountMembersRefresh) {
+      els.accountMembersRefresh.disabled = state.driversLoading;
+      els.accountMembersRefresh.classList.toggle('is-spinning', state.driversLoading);
+    }
+
+    const showEmpty = !state.driversLoading && state.driversLoaded && !members.length;
+    if (els.accountMembersEmpty) els.accountMembersEmpty.hidden = !showEmpty;
+    if (els.accountMembersTableWrap) els.accountMembersTableWrap.hidden = !members.length;
+    if (!els.accountMembersList) return;
+
+    const renderKey = JSON.stringify(members.map((member) => [
+      member.id,
+      member.name,
+      member.email,
+      member.agencyApprovalStatus,
+      member.agencyReviewedAt,
+      member.agencyRequestedAt
+    ]));
+    if (renderKey === state.membersRenderKey) return;
+    state.membersRenderKey = renderKey;
+    const fragment = document.createDocumentFragment();
+    members.forEach((member) => fragment.appendChild(buildMemberRow(member)));
+    els.accountMembersList.replaceChildren(fragment);
   }
 
   function isDirty() {
@@ -1031,6 +1232,37 @@
     });
     els.driverDialog.addEventListener('click', (event) => {
       if (event.target === els.driverDialog) closeDriverDialog();
+    });
+  }
+
+  if (els.avatar) {
+    els.avatar.addEventListener('click', openProfileDialog);
+  }
+  if (els.profileForm) {
+    els.profileForm.addEventListener('submit', handleProfileSubmit);
+  }
+  if (els.profileCancel) {
+    els.profileCancel.addEventListener('click', closeProfileDialog);
+  }
+  if (els.profileDialogClose) {
+    els.profileDialogClose.addEventListener('click', closeProfileDialog);
+  }
+  if (els.profileDialog) {
+    els.profileDialog.addEventListener('cancel', (event) => {
+      if (state.profileSaving) event.preventDefault();
+    });
+    els.profileDialog.addEventListener('close', () => {
+      if (state.profileSaving) return;
+      setProfileError('');
+    });
+    els.profileDialog.addEventListener('click', (event) => {
+      if (event.target === els.profileDialog) closeProfileDialog();
+    });
+  }
+
+  if (els.accountMembersRefresh) {
+    els.accountMembersRefresh.addEventListener('click', () => {
+      loadDrivers({ force: true });
     });
   }
 

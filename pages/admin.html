@@ -21,12 +21,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/styles.css?v=41">
-  <link rel="stylesheet" href="../assets/css/auth.css?v=41">
-  <link rel="stylesheet" href="../assets/css/admin.css?v=41">
+  <link rel="stylesheet" href="../assets/css/styles.css?v=42">
+  <link rel="stylesheet" href="../assets/css/auth.css?v=42">
+  <link rel="stylesheet" href="../assets/css/admin.css?v=42">
   <script src="../assets/js/firebase-config.js" defer></script>
-  <script src="../assets/js/backend.js?v=41" defer></script>
-  <script src="../assets/js/admin.js?v=41" defer></script>
+  <script src="../assets/js/backend.js?v=42" defer></script>
+  <script src="../assets/js/admin.js?v=42" defer></script>
   <script src="../assets/js/pwa.js" defer></script>
 </head>
 <body class="auth-page admin-page" data-auth-page="admin">
@@ -123,7 +123,7 @@
 
         <div class="admin-topbar-right">
           <div class="admin-account">
-            <span id="admin-avatar" class="admin-account-avatar" aria-hidden="true">A</span>
+            <button type="button" id="admin-avatar" class="admin-account-avatar" aria-haspopup="dialog" aria-label="Open account profile" title="Open account profile">A</button>
             <span class="admin-account-text">
               <strong id="admin-name">Administrator</strong>
               <span id="admin-email">Loading account…</span>
@@ -445,6 +445,42 @@
                 </div>
               </section>
             </div>
+
+            <section class="admin-card admin-card--members" aria-labelledby="account-members-title">
+              <div class="admin-card-head admin-card-head--split">
+                <span class="admin-card-icon admin-card-icon--green" aria-hidden="true">
+                  <svg class="icon"><use href="#i-users"></use></svg>
+                </span>
+                <div class="admin-card-head-copy">
+                  <h2 id="account-members-title">Accounts that joined your agency</h2>
+                  <p id="account-members-subtitle">Driver accounts linked to your agency.</p>
+                </div>
+                <button type="button" id="account-members-refresh" class="admin-refresh-btn" aria-label="Refresh joined accounts">
+                  <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+                  <span>Refresh</span>
+                </button>
+              </div>
+
+              <div id="account-members-empty" class="drivers-empty" hidden>
+                <span class="drivers-empty-icon" aria-hidden="true"><svg class="icon"><use href="#i-users"></use></svg></span>
+                <strong>No accounts yet</strong>
+                <p>Driver accounts that join your agency will appear here.</p>
+              </div>
+
+              <div id="account-members-table-wrap" class="drivers-table-wrap" hidden>
+                <table class="drivers-table account-members-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">DRIVER NAME</th>
+                      <th scope="col">GMAIL ACCOUNT</th>
+                      <th scope="col">STATUS</th>
+                      <th scope="col">JOINED</th>
+                    </tr>
+                  </thead>
+                  <tbody id="account-members-list" class="drivers-list" aria-live="polite"></tbody>
+                </table>
+              </div>
+            </section>
           </section>
 
           <p id="admin-mode-note" class="auth-mode-note admin-mode-note" hidden>
@@ -495,6 +531,57 @@
         <button type="button" class="admin-dialog-btn" id="driver-dialog-cancel">Cancel</button>
         <button type="submit" class="admin-dialog-btn admin-dialog-btn--primary" id="driver-dialog-save">Save changes</button>
         <button type="button" class="admin-dialog-btn admin-dialog-btn--danger" id="driver-dialog-delete" hidden>DELETE</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="admin-profile-dialog" class="admin-dialog" aria-labelledby="admin-profile-dialog-title">
+    <form id="admin-profile-form" class="admin-dialog-form" novalidate>
+      <div class="admin-dialog-head">
+        <div>
+          <p class="admin-dialog-kicker">Your profile</p>
+          <h2 id="admin-profile-dialog-title">Account profile</h2>
+        </div>
+        <button type="button" class="admin-dialog-close" id="admin-profile-dialog-close" aria-label="Close dialog">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+
+      <div class="admin-profile-card">
+        <span id="admin-profile-avatar" class="admin-account-avatar admin-account-avatar--large" aria-hidden="true">A</span>
+        <div class="admin-profile-card-copy">
+          <strong id="admin-profile-name">Administrator</strong>
+          <span id="admin-profile-email">Loading…</span>
+        </div>
+      </div>
+
+      <div class="admin-dialog-fields">
+        <div class="admin-dialog-field">
+          <label for="admin-profile-name-input">Full name</label>
+          <input id="admin-profile-name-input" name="adminName" type="text" autocomplete="name" autocapitalize="words" spellcheck="false" maxlength="60" placeholder="Your full name" required>
+        </div>
+        <div class="admin-dialog-readonly">
+          <span>Email address</span>
+          <strong id="admin-profile-email-readonly">—</strong>
+          <small>Sign-in email cannot be changed here.</small>
+        </div>
+        <div class="admin-dialog-readonly">
+          <span>Role</span>
+          <strong>Administrator</strong>
+          <small>Admin workspace only — the live map stays disabled.</small>
+        </div>
+        <div class="admin-dialog-readonly">
+          <span>Agency</span>
+          <strong id="admin-profile-agency">Not set up yet</strong>
+          <small>Managed in Agency setup.</small>
+        </div>
+      </div>
+
+      <p id="admin-profile-error" class="admin-dialog-error" role="alert" hidden></p>
+
+      <div class="admin-dialog-actions">
+        <button type="button" class="admin-dialog-btn" id="admin-profile-dialog-cancel">Cancel</button>
+        <button type="submit" class="admin-dialog-btn admin-dialog-btn--primary" id="admin-profile-dialog-save">Save changes</button>
       </div>
     </form>
   </dialog>
