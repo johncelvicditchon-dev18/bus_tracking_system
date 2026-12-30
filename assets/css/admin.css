@@ -2219,10 +2219,18 @@ button.admin-account-avatar:focus-visible {
   position: sticky;
   top: 0;
   z-index: 2;
-  margin: -20px -20px 15px;
-  padding: 20px 20px 13px;
+  margin: -20px -20px 0;
+  padding: 20px 20px 14px;
   background: #ffffff;
   border-bottom: 1px solid #edf1f7;
+}
+
+/* The profile popup nests two forms inside its wrapper; give them the same
+   vertical rhythm the shared dialog form gets from its grid gap. */
+#admin-profile-form,
+#admin-profile-password-fields {
+  display: grid;
+  gap: 12px;
 }
 
 #admin-profile-dialog::after {
@@ -2505,6 +2513,7 @@ button.admin-account-avatar:focus-visible {
 .admin-password-actions {
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
 }
 
 .admin-dialog-error[data-kind="success"] {
@@ -2944,7 +2953,8 @@ button.admin-account-avatar:focus-visible {
     padding: 17px;
   }
 
-  .admin-dialog-actions {
+  .admin-dialog-actions,
+  .admin-password-actions {
     align-items: stretch;
     flex-direction: column-reverse;
   }
