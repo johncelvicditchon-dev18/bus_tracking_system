@@ -28,10 +28,12 @@
     roleFieldset: document.getElementById('role-fieldset'),
     roleError: document.getElementById('role-error'),
     driverFields: document.getElementById('driver-fields'),
+    adminFields: document.getElementById('admin-fields'),
     session: document.getElementById('auth-session'),
     sessionAvatar: document.getElementById('auth-session-avatar'),
     sessionName: document.getElementById('auth-session-name'),
     sessionDetail: document.getElementById('auth-session-detail'),
+    sessionPrimary: document.getElementById('auth-session-primary'),
     sessionSignout: document.getElementById('auth-session-signout'),
     googleWrap: document.getElementById('google-auth'),
     googleBtn: document.getElementById('google-signin'),
@@ -103,7 +105,9 @@
   }
 
   function roleLabel(role) {
-    return role === 'driver' ? 'Bus driver' : 'Passenger';
+    if (role === 'driver') return 'Bus driver';
+    if (role === 'admin') return 'Administrator';
+    return 'Passenger';
   }
 
   function selectedRole() {
@@ -164,9 +168,10 @@
     return Backend.getMode() === 'firebase';
   }
 
-  // On sign-up, Google is available for both roles but only after the person
-  // picks Passenger or Bus driver. Bus drivers add their Bus Plate Number
-  // later in the driver dashboard.
+  // On sign-up, Google is available for all roles but only after the person
+  // picks Passenger, Bus driver, or Administrator. Bus drivers add their Bus
+  // Plate Number later in the driver dashboard; administrators set up their
+  // transportation agency in the administrator dashboard.
   function updateGoogleUi() {
     if (!els.googleWrap) return;
     const available = googleBlockAllowed();
@@ -176,6 +181,7 @@
     const role = page === 'signup' ? selectedRole() : 'passenger';
     const waitingForRole = page === 'signup' && !role;
     const isDriver = page === 'signup' && role === 'driver';
+    const isAdmin = page === 'signup' && role === 'admin';
     const blocked = waitingForRole;
 
     els.googleWrap.dataset.role = role || 'unselected';
@@ -192,17 +198,32 @@
 
     if (page === 'signup' && els.googleHint) {
       if (waitingForRole) {
-        els.googleHint.textContent = 'Choose Passenger or Bus driver above to continue with Google.';
+        els.googleHint.textContent = 'Choose Passenger, Bus driver, or Administrator above to continue with Google.';
       } else if (isDriver) {
         els.googleHint.textContent = 'Google will create a Bus driver account. Add your Bus Plate Number in the driver dashboard before switching ON TRAVEL.';
+      } else if (isAdmin) {
+        els.googleHint.textContent = 'Google will create an Administrator account. Set up your transportation agency name and logo in the dashboard.';
       } else {
         els.googleHint.textContent = 'Google will create a Passenger account using your Google name and Gmail address.';
       }
     }
   }
 
-  function redirectToMap() {
-    window.location.href = '../index.html?welcome=1';
+  // Cache only the administrator marker so index.html can skip loading the map
+  // entirely when an administrator navigates back to it.
+  function rememberRoleHint(user) {
+    try {
+      if (user && user.role === 'admin') window.localStorage.setItem('waypoint.role.v1', 'admin');
+      else if (window.localStorage.getItem('waypoint.role.v1') === 'admin') window.localStorage.removeItem('waypoint.role.v1');
+    } catch (error) {
+      // Storage can be unavailable in locked-down browsers.
+    }
+  }
+
+  function redirectToDashboard(user) {
+    rememberRoleHint(user);
+    const destination = user && user.role === 'admin' ? '../pages/admin.html?welcome=1' : '../index.html?welcome=1';
+    window.location.href = destination;
   }
 
   function updatePasswordRequirements({ announce = false } = {}) {
@@ -273,10 +294,11 @@
     input.addEventListener('change', () => {
       setRoleError('');
       hideFormError();
-      const isDriver = selectedRole() === 'driver';
-      if (els.driverFields) els.driverFields.hidden = !isDriver;
+      const role = selectedRole();
+      if (els.driverFields) els.driverFields.hidden = role !== 'driver';
+      if (els.adminFields) els.adminFields.hidden = role !== 'admin';
       // Google sign-up follows the chosen role; drivers set their plate later
-      // in the driver dashboard.
+      // in the driver dashboard and administrators set up their agency.
       updateGoogleUi();
     });
   });
@@ -322,7 +344,7 @@
     }
 
     if (!values.role) {
-      setRoleError('Choose whether you are signing up as a passenger or a bus driver.');
+      setRoleError('Choose whether you are signing up as a passenger, a bus driver, or an administrator.');
       firstInvalid = firstInvalid || 'role';
     }
 
@@ -406,17 +428,18 @@
 
     try {
       await Backend.init();
+      let user;
       if (page === 'login') {
-        await Backend.login({ email: values.email, password: values.password });
+        user = await Backend.login({ email: values.email, password: values.password });
       } else {
-        await Backend.signup({
+        user = await Backend.signup({
           name: values.name,
           email: values.email,
           password: values.password,
           role: values.role
         });
       }
-      redirectToMap();
+      redirectToDashboard(user);
     } catch (error) {
       applyServerError(error, values);
       busy = false;
@@ -444,12 +467,13 @@
       }
 
       // Google account creation on signup.html always requires an explicit
-      // Passenger or Bus driver role choice before opening Google's chooser.
+      // Passenger, Bus driver, or Administrator role choice before opening
+      // Google's chooser.
       let googlePayload;
       if (page === 'signup') {
         const role = selectedRole();
         if (!role) {
-          setRoleError('Choose Passenger or Bus driver before continuing with Google.');
+          setRoleError('Choose Passenger, Bus driver, or Administrator before continuing with Google.');
           focusRoleSelection();
           return;
         }
@@ -462,8 +486,8 @@
       setGoogleLoading(true);
       try {
         await Backend.init();
-        await Backend.signInWithGoogle(googlePayload);
-        redirectToMap();
+        const googleUser = await Backend.signInWithGoogle(googlePayload);
+        redirectToDashboard(googleUser);
       } catch (error) {
         const code = error && error.code;
         if (code === 'POPUP_CLOSED') {
@@ -495,6 +519,7 @@
     } catch (error) {
       user = null;
     }
+    rememberRoleHint(user);
     if (!user) {
       els.session.hidden = true;
       return;
@@ -502,8 +527,15 @@
     els.session.hidden = false;
     els.sessionAvatar.textContent = initialsOf(user.name, user.email);
     els.sessionName.textContent = user.name || user.email;
-    const extra = user.role === 'driver' && user.busPlateNumber ? ` · Bus ${user.busPlateNumber}` : '';
+    const extra = user.role === 'driver' && user.busPlateNumber
+      ? ` · Bus ${user.busPlateNumber}`
+      : (user.role === 'admin' && user.agencyName ? ` · ${user.agencyName}` : '');
     els.sessionDetail.textContent = `${user.email} · ${roleLabel(user.role)}${extra}`;
+    if (els.sessionPrimary) {
+      const isAdmin = user.role === 'admin';
+      els.sessionPrimary.textContent = isAdmin ? 'Open dashboard' : 'Open map';
+      els.sessionPrimary.href = isAdmin ? 'admin.html' : '../index.html';
+    }
   }
 
   if (els.sessionSignout) {

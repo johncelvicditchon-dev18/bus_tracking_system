@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Waypoint Maps — Live Bus Tracking",
   "short_name": "Waypoint",
-  "description": "Track live buses in real time around Misamis Occidental, or share your route as a bus driver.",
+  "description": "Track live buses in real time around Misamis Occidental, share your route as a bus driver, or set up your transportation agency as an administrator.",
   "start_url": "./index.html?source=pwa",
   "scope": "./",
   "display": "standalone",
@@ -50,7 +50,7 @@
       "name": "Sign in",
       "short_name": "Sign in",
       "description": "Sign in to Waypoint Maps",
-      "url": "./html/login.html",
+      "url": "./pages/login.html",
       "icons": [
         {
           "src": "assets/icons/icon-192.png",
@@ -62,8 +62,8 @@
     {
       "name": "Create account",
       "short_name": "Sign up",
-      "description": "Create a passenger or bus driver account",
-      "url": "./html/signup.html",
+      "description": "Create a passenger, bus driver, or administrator account",
+      "url": "./pages/signup.html",
       "icons": [
         {
           "src": "assets/icons/icon-192.png",

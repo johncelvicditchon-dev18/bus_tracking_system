@@ -24,6 +24,10 @@ const SESSION_COOKIE = 'wp_session';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const BUS_STALE_MS = 120000;
 const MAX_BODY_BYTES = 32768;
+const AGENCY_BODY_BYTES = 1024 * 1024;
+const MAX_AGENCY_NAME_LENGTH = 100;
+const MAX_AGENCY_LOGO_BYTES = 600 * 1024;
+const AGENCY_LOGO_RE = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
 const GMAIL_RE = /^[a-z0-9._%+-]+@gmail\.com$/i;
 const PASSWORD_RE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9\s]).{8,128}$/;
 const PASSWORD_MESSAGE = 'Password must contain at least 8 characters, including uppercase, lowercase, a number, and a special character.';
@@ -130,8 +134,32 @@ function validatePassword(value) {
 }
 
 function validateRole(value) {
-  if (value !== 'driver' && value !== 'passenger') {
-    throw new HttpError(400, 'Choose whether you are signing up as a passenger or a bus driver.', 'INVALID_ROLE');
+  if (value !== 'driver' && value !== 'passenger' && value !== 'admin') {
+    throw new HttpError(400, 'Choose whether you are signing up as a passenger, a bus driver, or an administrator.', 'INVALID_ROLE');
+  }
+  return value;
+}
+
+function validateAgencyName(value) {
+  const name = String(value || '').trim().replace(/\s+/g, ' ');
+  if (name.length < 2 || name.length > MAX_AGENCY_NAME_LENGTH) {
+    throw new HttpError(400, `Transportation agency name must be 2-${MAX_AGENCY_NAME_LENGTH} characters.`, 'INVALID_AGENCY_NAME');
+  }
+  return name;
+}
+
+function validateAgencyLogo(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value !== 'string') {
+    throw new HttpError(400, 'Upload a PNG, JPG, or WebP agency logo.', 'INVALID_AGENCY_LOGO');
+  }
+  const match = AGENCY_LOGO_RE.exec(value);
+  if (!match) {
+    throw new HttpError(400, 'Upload a PNG, JPG, or WebP agency logo.', 'INVALID_AGENCY_LOGO');
+  }
+  const bytes = Buffer.from(match[2], 'base64');
+  if (!bytes.length || bytes.length > MAX_AGENCY_LOGO_BYTES) {
+    throw new HttpError(400, 'Agency logo must be 600 KB or smaller.', 'INVALID_AGENCY_LOGO');
   }
   return value;
 }
@@ -184,7 +212,9 @@ function publicUser(user) {
     email: user.email,
     role: user.role,
     busPlateNumber: user.busPlateNumber || null,
-    travelActive: Boolean(user.travelActive)
+    travelActive: Boolean(user.travelActive),
+    agencyName: user.agencyName || null,
+    agencyLogo: user.agencyLogo || null
   };
 }
 
@@ -258,6 +288,12 @@ function requireDriver(req) {
   return user;
 }
 
+function requireAdmin(req) {
+  const user = requireUser(req);
+  if (user.role !== 'admin') throw new HttpError(403, 'Only administrator accounts can do this.', 'FORBIDDEN');
+  return user;
+}
+
 function publicBus(bus) {
   return {
     id: bus.id,
@@ -312,7 +348,7 @@ function sendJson(res, status, payload, extraHeaders = {}) {
   res.end(body);
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, limitBytes = MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
     let raw = '';
     let size = 0;
@@ -320,7 +356,7 @@ function readJsonBody(req) {
     req.on('data', (chunk) => {
       if (done) return;
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
+      if (size > limitBytes) {
         done = true;
         reject(new HttpError(413, 'Request body is too large.', 'BODY_TOO_LARGE'));
         req.resume();
@@ -431,6 +467,8 @@ async function handleApi(req, res, pathname) {
       salt,
       busPlateNumber: null,
       travelActive: false,
+      agencyName: null,
+      agencyLogo: null,
       createdAt: Date.now()
     };
     db.users.push(user);
@@ -492,6 +530,18 @@ async function handleApi(req, res, pathname) {
     }
     saveDb();
     if (liveBusChanged) broadcastBuses();
+    return sendJson(res, 200, { user: publicUser(user) });
+  }
+
+  if (method === 'POST' && pathname === '/api/admin/agency') {
+    const user = requireAdmin(req);
+    const body = await readJsonBody(req, AGENCY_BODY_BYTES);
+    const agencyName = validateAgencyName(body.agencyName);
+    const agencyLogo = validateAgencyLogo(body.agencyLogo);
+    user.agencyName = agencyName;
+    user.agencyLogo = agencyLogo;
+    user.updatedAt = Date.now();
+    saveDb();
     return sendJson(res, 200, { user: publicUser(user) });
   }
 
@@ -600,8 +650,9 @@ function serveStatic(req, res, pathname) {
     return;
   }
   if (relative === '/' || relative === '') relative = '/index.html';
-  if (relative === '/login' || relative === '/login/') relative = '/html/login.html';
-  if (relative === '/signup' || relative === '/signup/') relative = '/html/signup.html';
+  if (relative === '/login' || relative === '/login/') relative = '/pages/login.html';
+  if (relative === '/signup' || relative === '/signup/') relative = '/pages/signup.html';
+  if (relative === '/admin' || relative === '/admin/') relative = '/pages/admin.html';
 
   const normalized = path.posix.normalize(relative);
   if (normalized.includes('\0') || normalized.startsWith('/.')) {

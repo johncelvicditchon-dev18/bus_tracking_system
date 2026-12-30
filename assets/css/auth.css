@@ -647,6 +647,12 @@ body.auth-page {
   cursor: pointer;
 }
 
+/* Passenger and Bus driver share the first row; Administrator spans the full
+   second row so all three roles stay readable inside the auth card. */
+.role-option--admin {
+  grid-column: 1 / -1;
+}
+
 .role-option input {
   position: absolute;
   width: 1px;
@@ -1294,6 +1300,10 @@ body.auth-page {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .role-option--admin {
+    grid-column: auto;
+  }
+
   .role-option-body {
     min-height: 58px;
     padding: 10px 12px;
@@ -1317,6 +1327,10 @@ body.auth-page {
 
   .role-options {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .role-option--admin {
+    grid-column: auto;
   }
 
   .role-option-body {

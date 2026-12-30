@@ -333,7 +333,24 @@
     }
   }
 
+  function rememberRoleHint(role) {
+    try {
+      if (role === 'admin') window.localStorage.setItem('waypoint.role.v1', 'admin');
+      else if (window.localStorage.getItem('waypoint.role.v1') === 'admin') window.localStorage.removeItem('waypoint.role.v1');
+    } catch (error) {
+      // Storage can be unavailable in locked-down browsers.
+    }
+  }
+
   function applyUser(user) {
+    // Administrators have a dedicated no-map dashboard; never render the map
+    // tracking UI for them.
+    if (user && user.role === 'admin') {
+      rememberRoleHint('admin');
+      window.location.replace('pages/admin.html');
+      return;
+    }
+    rememberRoleHint(user ? user.role : 'guest');
     const previous = state.user;
     const sameUser = Boolean(previous && user && String(previous.id) === String(user.id));
     state.user = user || null;
@@ -1986,6 +2003,7 @@
     } catch (error) {
       // Signing out locally still succeeds when the server is unreachable.
     }
+    rememberRoleHint('guest');
     window.location.replace('index.html');
   }
 
@@ -2146,6 +2164,14 @@
       user = await Backend.me();
     } catch (error) {
       user = null;
+    }
+
+    // Administrators have no map. Redirect before applying the session or
+    // starting live updates / location work.
+    if (user && user.role === 'admin') {
+      rememberRoleHint('admin');
+      window.location.replace('pages/admin.html');
+      return;
     }
 
     applyUser(user);

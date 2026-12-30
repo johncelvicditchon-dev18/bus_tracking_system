@@ -13,7 +13,12 @@
 (() => {
   'use strict';
 
-  const API_BASE = 'api';
+  // Resolve /api from the app root so pages under /pages/ still reach the
+  // bundled Node server (assets/js/backend.js → ../../api).
+  const BACKEND_SCRIPT_URL = (document.currentScript && document.currentScript.src) || '';
+  const API_BASE = BACKEND_SCRIPT_URL
+    ? new URL('../../api', BACKEND_SCRIPT_URL).href.replace(/\/$/, '')
+    : 'api';
   const LOCAL_USERS_KEY = 'waypoint.users.v1';
   const LOCAL_BUSES_KEY = 'waypoint.buses.v1';
   const LOCAL_SESSION_KEY = 'waypoint.session.v1';
@@ -22,6 +27,9 @@
   const EMAIL_RE = /^[a-z0-9._%+-]+@gmail\.com$/i;
   const PASSWORD_RE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9\s]).{8,128}$/;
   const PASSWORD_MESSAGE = 'Password must contain at least 8 characters, including uppercase, lowercase, a number, and a special character.';
+  const MAX_AGENCY_NAME_LENGTH = 100;
+  const MAX_AGENCY_LOGO_BYTES = 600 * 1024;
+  const AGENCY_LOGO_RE = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
 
   let mode = null;
   let initPromise = null;
@@ -76,10 +84,47 @@
   }
 
   function validateRole(value) {
-    if (value !== 'driver' && value !== 'passenger') {
-      throw makeError('Choose whether you are signing up as a passenger or a bus driver.', 400, 'INVALID_ROLE');
+    if (value !== 'driver' && value !== 'passenger' && value !== 'admin') {
+      throw makeError('Choose whether you are signing up as a passenger, a bus driver, or an administrator.', 400, 'INVALID_ROLE');
     }
     return value;
+  }
+
+  function validateAgencyName(value) {
+    const name = String(value || '').trim().replace(/\s+/g, ' ');
+    if (name.length < 2 || name.length > MAX_AGENCY_NAME_LENGTH) {
+      throw makeError(`Transportation agency name must be 2-${MAX_AGENCY_NAME_LENGTH} characters.`, 400, 'INVALID_AGENCY_NAME');
+    }
+    return name;
+  }
+
+  function validateAgencyLogo(value) {
+    if (value === null || value === undefined || value === '') return null;
+    if (typeof value !== 'string') {
+      throw makeError('Upload a PNG, JPG, or WebP agency logo.', 400, 'INVALID_AGENCY_LOGO');
+    }
+    const match = AGENCY_LOGO_RE.exec(value);
+    if (!match) {
+      throw makeError('Upload a PNG, JPG, or WebP agency logo.', 400, 'INVALID_AGENCY_LOGO');
+    }
+    let bytes;
+    try {
+      bytes = window.atob(match[2]);
+    } catch (error) {
+      throw makeError('Upload a PNG, JPG, or WebP agency logo.', 400, 'INVALID_AGENCY_LOGO');
+    }
+    if (!bytes.length || bytes.length > MAX_AGENCY_LOGO_BYTES) {
+      throw makeError('Agency logo must be 600 KB or smaller.', 400, 'INVALID_AGENCY_LOGO');
+    }
+    return value;
+  }
+
+  function profileAgencyName(value) {
+    return typeof value === 'string' && value.trim() ? value.trim().replace(/\s+/g, ' ') : null;
+  }
+
+  function profileAgencyLogo(value) {
+    return typeof value === 'string' && AGENCY_LOGO_RE.test(value) ? value : null;
   }
 
   function validatePlateNumber(value) {
@@ -275,6 +320,8 @@
       role: profile.role,
       busPlateNumber: profile.busPlateNumber || null,
       travelActive: profile.travelActive,
+      agencyName: profile.agencyName || null,
+      agencyLogo: profile.agencyLogo || null,
       provider: String((data && data.provider) || 'password'),
       createdAt: Number(data && data.createdAt) || now,
       updatedAt: now
@@ -360,9 +407,11 @@
       id: user.uid,
       name: String((data && data.name) || fallbackName).trim() || 'Passenger',
       email,
-      role: data && data.role === 'driver' ? 'driver' : 'passenger',
+      role: data && data.role === 'driver' ? 'driver' : (data && data.role === 'admin' ? 'admin' : 'passenger'),
       busPlateNumber: (data && data.busPlateNumber) || null,
-      travelActive: Boolean(data && data.travelActive)
+      travelActive: Boolean(data && data.travelActive),
+      agencyName: profileAgencyName(data && data.agencyName),
+      agencyLogo: profileAgencyLogo(data && data.agencyLogo)
     };
   }
 
@@ -429,6 +478,8 @@
       role: 'passenger',
       busPlateNumber: null,
       travelActive: false,
+      agencyName: null,
+      agencyLogo: null,
       provider: 'password',
       createdAt: now,
       updatedAt: now
@@ -589,6 +640,8 @@
         role,
         busPlateNumber: null,
         travelActive: false,
+        agencyName: null,
+        agencyLogo: null,
         provider: 'password',
         createdAt: now,
         updatedAt: now
@@ -692,17 +745,18 @@
       }
 
       // A brand-new Google account may only be created after the person has
-      // explicitly chosen Passenger or Bus driver on signup.html.
+      // explicitly chosen Passenger, Bus driver, or Administrator on signup.html.
       if (!role) {
         await abandon();
-        throw makeError('No account exists for this Google account yet. Create an account to choose Passenger or Bus driver.', 404, 'ROLE_REQUIRED');
+        throw makeError('No account exists for this Google account yet. Create an account to choose Passenger, Bus driver, or Administrator.', 404, 'ROLE_REQUIRED');
       }
 
       // New Google accounts take the role chosen on signup.html. Drivers join
       // the public driver directory without a plate and add their Bus Plate
       // Number later in the driver dashboard.
       const rawName = (String(user.displayName || email.split('@')[0]) || '').trim().replace(/\s+/g, ' ').toUpperCase();
-      const name = rawName.length >= 2 ? rawName.slice(0, 60) : (role === 'driver' ? 'Bus Driver' : 'Passenger');
+      const fallbackName = role === 'driver' ? 'Bus Driver' : (role === 'admin' ? 'Administrator' : 'Passenger');
+      const name = rawName.length >= 2 ? rawName.slice(0, 60) : fallbackName;
       const now = fbNow();
       const profileRecord = {
         uid: user.uid,
@@ -711,6 +765,8 @@
         role,
         busPlateNumber: null,
         travelActive: false,
+        agencyName: null,
+        agencyLogo: null,
         provider: 'google.com',
         createdAt: now,
         updatedAt: now
@@ -904,6 +960,33 @@
         // Display name is optional; users/{uid} is the source of truth.
       }
       return { ...profile, name: nextName };
+    },
+
+    async setAgencyProfile(payload) {
+      const instance = await loadFirebase();
+      const user = requireFirebaseUser(instance);
+      let profile;
+      try {
+        profile = await ensureProfile(instance, user);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      if (profile.role !== 'admin') {
+        throw makeError('Only administrator accounts can set up the transportation agency.', 403, 'FORBIDDEN');
+      }
+      const agencyName = validateAgencyName(payload && payload.agencyName);
+      const agencyLogo = validateAgencyLogo(payload && payload.agencyLogo);
+      const now = fbNow();
+      try {
+        await instance.fsMod.setDoc(firestoreDoc(instance, 'users', user.uid), {
+          agencyName,
+          agencyLogo,
+          updatedAt: now
+        }, { merge: true });
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      return { ...profile, agencyName, agencyLogo };
     },
 
     async setTravel(active, location) {
@@ -1213,6 +1296,16 @@
       const data = await request('/profile', { method: 'POST', body: { name } });
       return data.user;
     },
+    async setAgencyProfile(payload) {
+      const data = await request('/admin/agency', {
+        method: 'POST',
+        body: {
+          agencyName: payload && payload.agencyName,
+          agencyLogo: payload && payload.agencyLogo
+        }
+      });
+      return data.user;
+    },
     async setTravel(active, location) {
       const data = await request('/driver/travel', {
         method: 'POST',
@@ -1338,7 +1431,9 @@
       email: user.email,
       role: user.role,
       busPlateNumber: user.busPlateNumber || null,
-      travelActive: Boolean(user.travelActive)
+      travelActive: Boolean(user.travelActive),
+      agencyName: profileAgencyName(user.agencyName),
+      agencyLogo: profileAgencyLogo(user.agencyLogo)
     };
   }
 
@@ -1530,6 +1625,8 @@
         salt,
         busPlateNumber: null,
         travelActive: false,
+        agencyName: null,
+        agencyLogo: null,
         createdAt: Date.now()
       };
       users.push(user);
@@ -1606,6 +1703,24 @@
       } else {
         notifyLocal();
       }
+      return publicUser(stored);
+    },
+    async setAgencyProfile(payload) {
+      const user = currentLocalUser();
+      if (!user) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
+      if (user.role !== 'admin') {
+        throw makeError('Only administrator accounts can set up the transportation agency.', 403, 'FORBIDDEN');
+      }
+      const agencyName = validateAgencyName(payload && payload.agencyName);
+      const agencyLogo = validateAgencyLogo(payload && payload.agencyLogo);
+      const users = readUsers();
+      const stored = users.find((item) => item.id === user.id);
+      if (!stored) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
+      stored.agencyName = agencyName;
+      stored.agencyLogo = agencyLogo;
+      stored.updatedAt = Date.now();
+      writeUsers(users);
+      notifyLocal();
       return publicUser(stored);
     },
     async setTravel(active, location) {
@@ -1753,6 +1868,7 @@
     logout: (...args) => active().logout(...args),
     setBusPlate: (...args) => active().setBusPlate(...args),
     setName: (...args) => active().setName(...args),
+    setAgencyProfile: (...args) => active().setAgencyProfile(...args),
     setTravel: (...args) => active().setTravel(...args),
     sendLocation: (...args) => active().sendLocation(...args),
     getBuses: (...args) => active().getBuses(...args),

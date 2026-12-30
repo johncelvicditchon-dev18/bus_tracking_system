@@ -7,7 +7,7 @@
 'use strict';
 
 const CACHE_PREFIX = 'waypoint-pwa-';
-const CACHE_VERSION = 'v35';
+const CACHE_VERSION = 'v36';
 const STATIC_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}-static`;
 const PAGE_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}-pages`;
 const OFFLINE_URL = new URL('./pages/offline.html', self.registration.scope).href;
@@ -17,16 +17,19 @@ const PRECACHE_URLS = [
   './index.html',
   './pages/login.html',
   './pages/signup.html',
+  './pages/admin.html',
   './pages/offline.html',
   './manifest.webmanifest',
-  './assets/css/styles.css?v=35',
-  './assets/css/auth.css',
+  './assets/css/styles.css?v=36',
+  './assets/css/auth.css?v=36',
+  './assets/css/admin.css?v=36',
   './assets/images/landing_page_bg.png',
   './assets/js/firebase-config.js',
-  './assets/js/backend.js',
-  './assets/js/auth.js',
-  './assets/js/app.js?v=35',
-  './assets/js/tracking.js?v=35',
+  './assets/js/backend.js?v=36',
+  './assets/js/auth.js?v=36',
+  './assets/js/admin.js?v=36',
+  './assets/js/app.js?v=36',
+  './assets/js/tracking.js?v=36',
   './assets/js/pwa.js',
   './assets/vendor/leaflet/leaflet.css',
   './assets/vendor/leaflet/leaflet.js',
@@ -77,6 +80,7 @@ function normalizePagePath(pathname) {
   if (pathname === '/' || pathname === '') return '/index.html';
   if (pathname === '/login') return './pages/login.html';
   if (pathname === '/signup') return './pages/signup.html';
+  if (pathname === '/admin') return './pages/admin.html';
   return pathname;
 }
 

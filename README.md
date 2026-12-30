@@ -16,7 +16,8 @@ It lives in its own folder and has no build step: Leaflet and MapLibre GL JS (wi
 - **Driving directions** — search or pick an origin and destination on the map, view the route line with A/B markers, estimated driving time, and distance from OSRM, swap the points, retry failed requests, and clear the route.
 - **Responsive layout** — floating side panel on desktop/tablet; scrollable bottom sheet on phones, including 320px-wide screens and short landscape viewports.
 - **Accessible interactions** — visible labels, `aria-pressed`/`aria-live` states, keyboard-navigable result lists (arrow keys, Enter, Escape), focus styles, and reduced-motion support.
-- **Accounts (Gmail + password or Google)** - separate `pages/login.html` and `pages/signup.html` pages. Only Gmail addresses (`@gmail.com`) are accepted; passwords need at least 8 characters, including uppercase, lowercase, a number, and a special character. On `pages/signup.html`, the person must first choose **Passenger** or **Bus driver** before **Continue with Google** is enabled (Firebase mode opens Google's account chooser so a Google account can be picked). Passengers and drivers can also sign up with Gmail + password (**Full Name**, **Gmail address**, **Password**, and role). Sign-up does not ask drivers for a **Bus Plate Number**; drivers add it in the driver dashboard and cannot switch **ON TRAVEL** until it is saved. On `pages/login.html`, Google is for existing accounts; new Google users are directed to create an account with a role. The map itself stays public and fully usable without signing in.
+- **Accounts (Gmail + password or Google)** - separate `pages/login.html` and `pages/signup.html` pages. Only Gmail addresses (`@gmail.com`) are accepted; passwords need at least 8 characters, including uppercase, lowercase, a number, and a special character. On `pages/signup.html`, the person must first choose **Passenger**, **Bus driver**, or **Administrator** before **Continue with Google** is enabled (Firebase mode opens Google's account chooser so a Google account can be picked). All three roles can also sign up with Gmail + password (**Full Name**, **Gmail address**, **Password**, and role). Sign-up does not ask drivers for a **Bus Plate Number**; drivers add it in the driver dashboard and cannot switch **ON TRAVEL** until it is saved. Administrators are sent to `pages/admin.html` instead of the map. On `pages/login.html`, Google is for existing accounts; new Google users are directed to create an account with a role. The map itself stays public and fully usable without signing in.
+- **Administrator dashboard (no map)** - signed-in administrators never load or use the map. They land on a dedicated `pages/admin.html` dashboard where they can set the **Transportation Agency Name** (2-100 characters) and upload an agency logo (PNG, JPG, or WebP up to 600 KB) with a preview. The agency setup is saved to the administrator's account profile across Firebase, the bundled Node server, and browser-local demo mode, and can be updated or removed at any time. Visiting `index.html` while signed in as an administrator redirects back to `pages/admin.html`.
 - **Live buses and driver status for passengers** — signed-in passengers get a **Live buses** button (with a running-bus count badge) and panel listing every ON TRAVEL bus with its plate, driver, speed, and last update time, followed by a **Driver travel status** directory showing each registered driver as **ON TRAVEL** or **OFF TRAVEL** in real time. Buses appear as pulsing markers with plate labels on the map; each popup/list item offers **Directions to bus** and center-on-map. Passengers also get their own **Your live location** card (live/off chip, coordinates, GPS accuracy, and last-update time) above the list and a blue **YOU ARE HERE** pin on the map with an accuracy ring. The device's position streams continuously through `watchPosition` (the same live GPS approach drivers use), so the pin, popup coordinates, and card update as the passenger moves; the map follows the pin until the passenger pans or picks another place, and the card's target button (or the map locate button) recenters and resumes following. Passenger positions stay on the device only and are never sent to the server or shown to other users.
 - **Driver dashboard** — signed-in drivers add a unique Bus Plate ID Number (4–15 characters) in **Driver profile**, then use the **ON TRAVEL / OFF TRAVEL** switch to share the device's real GPS position with passengers in real time (about every 2–3 seconds, with a heartbeat). The **ON TRAVEL** switch stays locked until a plate number is saved. The driver dashboard shows the driver's account, live trip status, and profile in compact cards, where the driver can update their full name and bus plate (plate changes require OFF TRAVEL). The switch writes the driver's travel status to the database immediately, so passengers see ON TRAVEL / OFF TRAVEL change live. Switching OFF TRAVEL, signing out, closing the tab, or losing GPS stops sharing and takes the bus offline after two minutes without updates. While OFF TRAVEL, the driver's own map still centers on their device location and shows a slate **OFF TRAVEL** pin with an indicator popup (visible only to that driver).
 - **Guest access stays intact** — guests never see bus markers or the live list; account features only appear after sign-in.
@@ -31,7 +32,7 @@ It lives in its own folder and has no build step: Leaflet and MapLibre GL JS (wi
 One-time setup in the [Firebase console](https://console.firebase.google.com/project/bus-tracking-system-c6fc4):
 
 1. **Enable Email/Password sign-in** — Authentication → Sign-in method → Email/Password → Enable. Until this is done, login and sign-up show *"Email/password sign-in is not enabled for this Firebase project…"*.
-2. **Enable Google sign-in (passenger and driver Google sign-up)** — Authentication → Sign-in method → Google → Enable, choose a project support email, and save. Until this is done, **Continue with Google** shows *"Google sign-in is not enabled for this Firebase project…"*.
+2. **Enable Google sign-in (passenger, driver, and administrator Google sign-up)** — Authentication → Sign-in method → Google → Enable, choose a project support email, and save. Until this is done, **Continue with Google** shows *"Google sign-in is not enabled for this Firebase project…"*.
 3. **Publish the security rules** — Firebase configuration and rules live in the [`firebase/`](firebase) folder. In the console, paste [`firebase/firestore.rules`](firebase/firestore.rules) into Cloud Firestore → Rules → Publish, and [`firebase/database.rules.json`](firebase/database.rules.json) into Realtime Database → Rules → Publish. With the Firebase CLI: `cd firebase` then `firebase deploy --only firestore:rules,database` (uses `firebase/firebase.json`). The rules let signed-in users read the `drivers` records (travel status + live coordinates), let drivers write only their own driver record, let users write only their own profile, and reserve each Bus Plate ID for one driver.
 4. **Authorized domains** — `localhost` and `127.0.0.1` work out of the box for email/password and Google pop-up sign-in. When deployed, add your site's domain under Authentication → Settings → Authorized domains (Google sign-in rejects unlisted domains).
 
@@ -52,7 +53,7 @@ Firebase uses **Cloud Firestore** for durable, organized documents and **Realtim
 
 | Document | Written by | Contents |
 | --- | --- | --- |
-| `users/{uid}` | the signed-in user | `uid`, `name`, `email`, `role` (`passenger` / `driver`), `busPlateNumber`, `travelActive`, `provider` (`google.com` for Google accounts), `createdAt`, `updatedAt` |
+| `users/{uid}` | the signed-in user | `uid`, `name`, `email`, `role` (`passenger` / `driver` / `admin`), `busPlateNumber`, `travelActive`, `agencyName`, `agencyLogo` (base64 data URL for administrators), `provider` (`google.com` for Google accounts), `createdAt`, `updatedAt` |
 | `plates/{plate}` | the driver who owns it | `plate`, `uid`, `updatedAt` — claimed inside a Firestore transaction so two drivers cannot register the same Bus Plate ID |
 | `drivers/{uid}` | the signed-in driver | `id`, `driverName`, `plateNumber`, `travelActive` (ON TRAVEL / OFF TRAVEL), `startedAt`, `createdAt`, `updatedAt` |
 
@@ -64,7 +65,8 @@ Firebase uses **Cloud Firestore** for durable, organized documents and **Realtim
 | `users/{uid}/travelActive` | onDisconnect mirror | Set to `false` automatically when the driver's connection drops |
 | `users/{uid}`, `plates/{plate}`, `drivers/{uid}`, `buses/{uid}` (legacy) | previous schema | Kept readable in the rules so existing Realtime Database profiles migrate to Firestore on next sign-in. |
 
-- **Sign up / login** use Firebase `createUserWithEmailAndPassword` / `signInWithEmailAndPassword`. On `html/signup.html`, **Continue with Google** (`signInWithPopup` with `GoogleAuthProvider` and `prompt: 'select_account'`) requires a selected **Passenger** or **Bus driver** role before it opens the chooser, then creates the profile with that role. New Google driver accounts create the `drivers/{uid}` directory document without a plate; the plate is reserved when the driver saves it in the dashboard. New Google accounts are never created from `html/login.html` without a role. Passwords are managed by Firebase Authentication and never written to the database. Sessions persist across reloads through Firebase Auth.
+- **Sign up / login** use Firebase `createUserWithEmailAndPassword` / `signInWithEmailAndPassword`. On `pages/signup.html`, **Continue with Google** (`signInWithPopup` with `GoogleAuthProvider` and `prompt: 'select_account'`) requires a selected **Passenger**, **Bus driver**, or **Administrator** role before it opens the chooser, then creates the profile with that role. New Google driver accounts create the `drivers/{uid}` directory document without a plate; the plate is reserved when the driver saves it in the dashboard. New Google accounts are never created from `pages/login.html` without a role. Passwords are managed by Firebase Authentication and never written to the database. Sessions persist across reloads through Firebase Auth.
+- **Administrator agency setup** — the `pages/admin.html` dashboard calls `setAgencyProfile`, which writes `agencyName` and `agencyLogo` (or `null` when removed) to the administrator's own `users/{uid}` Firestore document. The existing owner-only Firestore rule already restricts this write to the signed-in administrator; passenger and driver accounts receive a `403 FORBIDDEN` response if they call the API.
 - **Driver registration** — a driver's account, `users/{uid}` Firestore document, and `drivers/{uid}` public document (initial status OFF TRAVEL, no plate yet) are created together. When the driver later saves a Bus Plate Number in the dashboard, the plate is reserved atomically; if it is already taken or a write fails, the plate reservation is rolled back so the driver can try another plate.
 - **Travel status + coordinates** — the driver dashboard's ON TRAVEL / OFF TRAVEL switch calls `setTravel(true | false)`, which updates `users/{uid}` and `drivers/{uid}` in Firestore plus `liveDrivers/{uid}` in Realtime Database. While travelling, the driver's device writes `lat`, `lng`, `accuracy`, `speed`, `heading`, `travelActive: true`, and `updatedAt` to `liveDrivers/{uid}` about every 2 seconds. Passengers subscribe to the Firestore `drivers` directory and the Realtime Database `liveDrivers` JSON, merge both, and update the driver travel-status list and live bus markers in real time.
 - **Going offline** — switching OFF TRAVEL or signing out sets `travelActive` to `false` in both Firestore and Realtime Database; Realtime Database `onDisconnect` handlers also set `liveDrivers/{uid}/travelActive` to `false` if the connection drops. A driver is shown as ON TRAVEL only while `travelActive` is `true` and the last update is less than two minutes old; otherwise passengers see OFF TRAVEL.
@@ -75,7 +77,7 @@ Firebase uses **Cloud Firestore** for durable, organized documents and **Realtim
 Waypoint Maps is installable on Android, iOS, and desktop browsers:
 
 - `manifest.webmanifest` defines the standalone app name, theme colors, icons, and shortcuts to **Sign in** and **Create account**.
-- `sw.js` caches the app shell (`index.html`, `pages/login.html`, `pages/signup.html`, CSS, JS, vendor libraries, and icons) for fast launches and an offline fallback page (`pages/offline.html`). Live data - Firebase, map tiles, `/api` requests, and geolocation - always goes to the network.
+- `sw.js` caches the app shell (`index.html`, `pages/login.html`, `pages/signup.html`, `pages/admin.html`, CSS, JS, vendor libraries, and icons) for fast launches and an offline fallback page (`pages/offline.html`). Live data - Firebase, map tiles, `/api` requests, and geolocation - always goes to the network.
 - `assets/js/pwa.js` registers the service worker and shows an **Install app** button when the browser fires `beforeinstallprompt`.
 - `assets/icons/` contains the app logo in SVG, 192px/512px, maskable, and Apple touch formats, plus the browser favicon PNGs. `favicon.ico` at the site root covers legacy browser requests. The same logo is used for the in-app brand marks on the map, sign-in, sign-up, and offline pages.
 
@@ -91,7 +93,7 @@ node server.js
 
 Then open <http://localhost:3000>. The server:
 
-- serves the static files (`/` → `index.html`, `/login` → `html/login.html`, `/signup` → `html/signup.html`);
+- serves the static files (`/` → `index.html`, `/login` → `pages/login.html`, `/signup` → `pages/signup.html`, `/admin` → `pages/admin.html`);
 - stores accounts and live bus state in `data/db.json` (created automatically; scrypt password hashes, never plain text);
 - issues an HttpOnly, SameSite=Lax `wp_session` cookie and exposes a JSON API under `/api` plus Server-Sent Events at `/api/events` for live bus updates;
 - blocks direct downloads of `server.js` and the local-only `data/`, `firebase/`, and `docs/` folders.
@@ -133,9 +135,11 @@ Then open the printed URL (for example `http://localhost:8080`).
 | Get directions | Click the **directions** button, then search for or map-pick the origin and destination. A route appears once both points are set. |
 | Use a pin or place as a route point | Open its popup and choose **Directions**. A dropped pin or your current location also offers **Start here** / **Directions from here** to set the origin. |
 | Cancel map-pick mode | Press **Esc** or click **Cancel** in the hint. |
-| Create a passenger account | On `html/signup.html`, choose **Passenger** first, then either click **Continue with Google** (pick a Google account in the chooser) or enter full name, Gmail address, and password. |
-| Create a driver account | On `html/signup.html`, choose **Bus driver** first, then click **Continue with Google**, or enter **Full Name**, **Gmail address**, and **Password** and create the account with the form. No plate number is needed at sign-up; add a unique **Bus Plate Number** in **Driver profile** after signing in. The **ON TRAVEL** switch stays locked until the plate number is saved. |
-| Sign in | Open `/login` (or click **Sign in** on the map) and enter your Gmail address and password, or click **Continue with Google** for an existing Google account. |
+| Create a passenger account | On `pages/signup.html`, choose **Passenger** first, then either click **Continue with Google** (pick a Google account in the chooser) or enter full name, Gmail address, and password. |
+| Create a driver account | On `pages/signup.html`, choose **Bus driver** first, then click **Continue with Google**, or enter **Full Name**, **Gmail address**, and **Password** and create the account with the form. No plate number is needed at sign-up; add a unique **Bus Plate Number** in **Driver profile** after signing in. The **ON TRAVEL** switch stays locked until the plate number is saved. |
+| Create an administrator account | On `pages/signup.html`, choose **Administrator** first, then click **Continue with Google**, or enter **Full Name**, **Gmail address**, and **Password** and create the account with the form. You are taken straight to `pages/admin.html` (no map). |
+| Set up your transportation agency | On `pages/admin.html`, enter the **Transportation Agency Name**, optionally choose a **PNG, JPG, or WebP** logo up to 600 KB, preview it, and click **Save agency setup**. Use **Remove logo** and save again to clear the logo. |
+| Sign in | Open `/login` (or click **Sign in** on the map) and enter your Gmail address and password, or click **Continue with Google** for an existing Google account. Administrators are sent to their dashboard instead of the map. |
 | Driver: change name or bus plate | In **Driver profile**, edit **Full name** or **Bus plate number** and click **Save**. Bus plate changes are only available while OFF TRAVEL. |
 | Driver: go ON TRAVEL | In the **Driver dashboard**, switch the **ON TRAVEL / OFF TRAVEL** toggle on and allow location access. Your bus and ON TRAVEL status appear on passengers' screens right away. |
 | Driver: go OFF TRAVEL | Switch the toggle off in the driver dashboard, or sign out. Closing the tab also takes the bus offline. The map centers on the driver's location with an **OFF TRAVEL** indicator pin (visible only to the driver). |
@@ -152,11 +156,12 @@ All endpoints are JSON under `/api`; driver endpoints require a signed-in driver
 | Method & path | Purpose |
 | --- | --- |
 | `GET /api/health` | `{ ok: true, service: 'waypoint-api' }` — used to detect server vs. demo mode. |
-| `POST /api/auth/signup` | `{ name, email, password, role: 'passenger' \| 'driver' }` → creates account + session. |
+| `POST /api/auth/signup` | `{ name, email, password, role: 'passenger' \| 'driver' \| 'admin' }` → creates account + session. |
 | `POST /api/auth/login` | `{ email, password }` → session cookie. |
 | `POST /api/auth/logout` | Ends the session (and stops any active travel). |
 | `GET /api/auth/me` | Current user, or `401`. |
 | `POST /api/profile` | `{ name }` → updates the signed-in user's full name (and live driver name while traveling). |
+| `POST /api/admin/agency` | `{ agencyName, agencyLogo }` → administrator only; saves the transportation agency name (2-100 characters) and optional PNG/JPG/WebP logo data URL (≤ 600 KB), or `null` to clear the logo. |
 | `POST /api/driver/bus` | `{ plateNumber }` → sets/changes the driver's bus plate. Blocked while travel is active. |
 | `POST /api/driver/travel` | `{ active: true, lat, lng, accuracy?, speed?, heading? }` starts travel; `{ active: false }` ends it. |
 | `POST /api/driver/location` | `{ lat, lng, accuracy?, speed?, heading? }` → updates the live position while traveling. |
@@ -169,9 +174,10 @@ Running buses expose only public tracking data: driver id, driver name, plate nu
 ```
 BUS TRACKING SYSTEM/
 ├── index.html              Map page shell, inline SVG icon sprite, panels and controls
-├── html/
+├── pages/
 │   ├── login.html          Sign-in page (Gmail + password, Continue with Google)
 │   ├── signup.html         Sign-up page (role-first Google or Gmail + password; driver plate is set in dashboard)
+│   ├── admin.html          Administrator dashboard (no map): agency name + logo setup
 │   └── offline.html        Offline fallback page served by the service worker
 ├── manifest.webmanifest    PWA manifest (standalone display, icons, shortcuts)
 ├── favicon.ico             Multi-size browser favicon (16/32/48)
@@ -190,12 +196,14 @@ BUS TRACKING SYSTEM/
 ├── assets/
 │   ├── css/
 │   │   ├── styles.css      Design tokens, layout, components, live-bus + driver dashboard styles
-│   │   └── auth.css        Login / sign-up page layout and form components
+│   │   ├── auth.css        Login / sign-up page layout and form components
+│   │   └── admin.css       Administrator dashboard layout, agency logo picker, and saved-agency preview
 │   ├── js/
 │   │   ├── app.js          Map setup, basemaps/satellite style, tree overlay, search, pins, geolocation, routing, UI wiring
 │   │   ├── firebase-config.js  Firebase web app config + pinned SDK version (loaded before backend.js)
 │   │   ├── backend.js      Account + live bus adapter (Firebase Auth + Firestore + Realtime Database, Node API client, or browser-local demo store)
 │   │   ├── auth.js         Login and sign-up form validation, Google sign-in button, session banner
+│   │   ├── admin.js        Administrator dashboard guard, agency name/logo form, upload validation, save + sign out
 │   │   ├── tracking.js     Account chip, live bus list + driver travel status, driver ON/OFF TRAVEL switch, GPS sharing
 │   │   └── pwa.js          Service worker registration + install prompt button
 │   ├── icons/              App icon set (SVG, 192/512 PNG, maskable, Apple touch, favicon PNGs)
@@ -210,9 +218,9 @@ BUS TRACKING SYSTEM/
         └── map-view.png         Map preview screenshot
 ```
 
-The map page (`index.html`), `manifest.webmanifest`, `sw.js`, and `favicon.ico` intentionally stay at the web root so existing URLs, the service-worker scope, and PWA manifest paths keep working on static hosts. The sign-in, sign-up, and offline pages live in `html/`; `server.js` keeps `/login` and `/signup` aliases working.
+The map page (`index.html`), `manifest.webmanifest`, `sw.js`, and `favicon.ico` intentionally stay at the web root so existing URLs, the service-worker scope, and PWA manifest paths keep working on static hosts. The sign-in, sign-up, administrator dashboard, and offline pages live in `pages/`; `server.js` keeps `/login`, `/signup`, and `/admin` aliases working.
 
-`server.js` and `assets/js/backend.js` validate the same rules in every mode: Gmail-only addresses, password strength, name length, plate format when a driver saves one, unique email/plate, a saved plate before starting travel, and a valid GPS fix to start travel. In Firebase mode, Firebase Authentication enforces unique emails and stores password hashes, while a transaction on `plates/{plate}` enforces unique bus plates.
+`server.js` and `assets/js/backend.js` validate the same rules in every mode: Gmail-only addresses, password strength, name length, plate format when a driver saves one, unique email/plate, a saved plate before starting travel, a valid GPS fix to start travel, and for administrators a transportation agency name of 2-100 characters plus an optional PNG/JPG/WebP logo data URL up to 600 KB. In Firebase mode, Firebase Authentication enforces unique emails and stores password hashes, while a transaction on `plates/{plate}` enforces unique bus plates.
 
 ## Services and data sources
 
