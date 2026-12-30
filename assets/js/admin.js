@@ -71,14 +71,25 @@
     driverDialogCancel: $('#driver-dialog-cancel'),
     driverDialogSave: $('#driver-dialog-save'),
     driverDialogDelete: $('#driver-dialog-delete'),
-    accountName: $('#account-name'),
-    accountEmail: $('#account-email'),
-    accountAgency: $('#account-agency'),
     accountMembersRefresh: $('#account-members-refresh'),
     accountMembersSubtitle: $('#account-members-subtitle'),
     accountMembersEmpty: $('#account-members-empty'),
     accountMembersTableWrap: $('#account-members-table-wrap'),
     accountMembersList: $('#account-members-list'),
+    memberDialog: $('#admin-member-dialog'),
+    memberForm: $('#admin-member-form'),
+    memberDialogKicker: $('#admin-member-dialog-kicker'),
+    memberDialogTitle: $('#admin-member-dialog-title'),
+    memberDialogClose: $('#admin-member-dialog-close'),
+    memberEditFields: $('#admin-member-edit-fields'),
+    memberEditName: $('#admin-member-edit-name'),
+    memberEditEmail: $('#admin-member-edit-email'),
+    memberDeleteCopy: $('#admin-member-delete-copy'),
+    memberDeleteName: $('#admin-member-delete-name'),
+    memberDialogError: $('#admin-member-dialog-error'),
+    memberDialogCancel: $('#admin-member-dialog-cancel'),
+    memberDialogSave: $('#admin-member-dialog-save'),
+    memberDialogDelete: $('#admin-member-dialog-delete'),
     profileDialog: $('#admin-profile-dialog'),
     profileForm: $('#admin-profile-form'),
     profileDialogClose: $('#admin-profile-dialog-close'),
@@ -140,7 +151,16 @@
     driverDialogBusy: false,
     driversPollTimer: null,
     profileSaving: false,
-    membersRenderKey: ''
+    admins: [],
+    adminsLoaded: false,
+    adminsLoading: false,
+    adminsError: '',
+    adminsFetchedAt: 0,
+    adminsRenderKey: '',
+    memberReviewingKey: '',
+    memberDialogMode: '',
+    memberDialogMemberId: '',
+    memberDialogBusy: false
   };
 
   /* ------------------------------------------------------------------------
@@ -351,7 +371,6 @@
     }
     if (els.overviewAgencyName) els.overviewAgencyName.textContent = name || 'Not set up yet';
     if (els.overviewLogoStatus) els.overviewLogoStatus.textContent = logo ? 'Logo uploaded' : 'Not uploaded';
-    if (els.accountAgency) els.accountAgency.textContent = name || 'Not set up yet';
   }
 
   /* ------------------------------------------------------------------------
@@ -768,6 +787,7 @@
     state.driversPollTimer = window.setInterval(() => {
       if (document.hidden || !state.ready || !state.user || state.user.role !== 'admin') return;
       loadDrivers({ silent: true });
+      loadAdmins({ silent: true });
     }, 8000);
   }
 
@@ -863,27 +883,59 @@
   }
 
   /* ------------------------------------------------------------------------
-     Accounts that joined the agency
+     Administrators who joined the agency
      ------------------------------------------------------------------------ */
 
-  const MEMBER_STATUS_ORDER = { approved: 0, pending: 1, rejected: 2, none: 3 };
+  const MEMBER_STATUS_ORDER = { pending: 0, approved: 1, rejected: 2, none: 3 };
+
+  function normalizeMember(member) {
+    const source = member && typeof member === 'object' ? member : {};
+    const normalized = {
+      id: String(source.id || '').trim(),
+      name: String(source.name || 'Unknown administrator'),
+      email: String(source.email || ''),
+      isOwner: Boolean(source.isOwner),
+      agencyApprovalStatus: normalizeDriverStatus(source.agencyApprovalStatus),
+      agencyRequestedAt: Number.isFinite(Number(source.agencyRequestedAt)) && Number(source.agencyRequestedAt) > 0
+        ? Number(source.agencyRequestedAt)
+        : null,
+      agencyReviewedAt: Number.isFinite(Number(source.agencyReviewedAt)) && Number(source.agencyReviewedAt) > 0
+        ? Number(source.agencyReviewedAt)
+        : null,
+      updatedAt: Number(source.updatedAt) || 0
+    };
+    // Administrators who were already linked before approval tracking existed
+    // are treated as approved members.
+    if (!normalized.isOwner && normalized.agencyApprovalStatus === 'none') {
+      normalized.agencyApprovalStatus = 'approved';
+    }
+    return normalized;
+  }
 
   function memberStatusLabel(status) {
     if (status === 'approved') return 'Joined';
     if (status === 'pending') return 'Pending';
     if (status === 'rejected') return 'Rejected';
-    return 'Not requested';
+    return 'Member';
+  }
+
+  function setMembersFeedback(kind, text) {
+    if (text) setDriversFeedback(kind, text);
   }
 
   function buildMemberRow(member) {
     const status = normalizeDriverStatus(member.agencyApprovalStatus);
     const row = createElement('tr', 'driver-request');
+    row.dataset.memberId = member.id;
     row.dataset.status = status;
 
     const nameCell = createElement('td', 'driver-cell driver-cell--name');
-    const nameText = createElement('strong', 'driver-row-name', member.name || 'Unknown driver');
-    nameText.title = member.name || 'Unknown driver';
+    const nameText = createElement('strong', 'driver-row-name', member.name || 'Unknown administrator');
+    nameText.title = member.name || 'Unknown administrator';
     nameCell.appendChild(nameText);
+    if (member.isOwner) {
+      nameCell.appendChild(createElement('span', 'admin-owner-badge', 'OWNER'));
+    }
 
     const emailCell = createElement('td', 'driver-cell driver-cell--email');
     const emailText = createElement('span', 'driver-row-email', member.email || '—');
@@ -891,21 +943,76 @@
     emailCell.appendChild(emailText);
 
     const statusCell = createElement('td', 'driver-cell driver-cell--status');
-    statusCell.appendChild(
-      createElement('span', 'admin-member-status', memberStatusLabel(status))
-    );
+    const statusBadge = createElement('span', 'admin-member-status', memberStatusLabel(status));
+    statusCell.appendChild(statusBadge);
     statusCell.dataset.status = status;
 
     const joinedCell = createElement('td', 'driver-cell driver-cell--joined');
     const joinedAt = member.agencyReviewedAt || member.agencyRequestedAt;
     joinedCell.appendChild(createElement('span', 'driver-row-email', formatRequestTime(joinedAt)));
 
-    row.append(nameCell, emailCell, statusCell, joinedCell);
+    const actionCell = createElement('td', 'driver-cell driver-cell--action');
+    const actions = createElement('div', 'driver-request-actions');
+    const busy = Boolean(state.memberReviewingKey) || Boolean(state.memberDialogBusy);
+    const approvingKey = `${member.id}:approved`;
+    const approving = state.memberReviewingKey === approvingKey;
+    const decliningKey = `${member.id}:rejected`;
+    const declining = state.memberReviewingKey === decliningKey;
+    const approved = status === 'approved';
+
+    if (member.isOwner) {
+      actions.appendChild(createElement('span', 'driver-empty-value', '—'));
+    } else if (status === 'pending') {
+      const approveBtn = createElement(
+        'button',
+        `admin-review-btn is-approve${approving ? ' is-loading' : ''}`,
+        approving ? 'APPROVING…' : 'APPROVED'
+      );
+      approveBtn.type = 'button';
+      approveBtn.dataset.memberAction = 'approved';
+      approveBtn.dataset.memberId = member.id;
+      approveBtn.disabled = busy;
+      approveBtn.setAttribute('aria-label', `Approve ${member.name}`);
+
+      const declineBtn = createElement(
+        'button',
+        `admin-review-btn is-delete${declining ? ' is-loading' : ''}`,
+        declining ? 'DECLINING…' : 'DECLINE'
+      );
+      declineBtn.type = 'button';
+      declineBtn.dataset.memberAction = 'rejected';
+      declineBtn.dataset.memberId = member.id;
+      declineBtn.disabled = busy;
+      declineBtn.setAttribute('aria-label', `Decline ${member.name}`);
+
+      actions.append(approveBtn, declineBtn);
+    } else if (approved) {
+      const editBtn = createElement('button', 'admin-review-btn is-edit', 'EDIT');
+      editBtn.type = 'button';
+      editBtn.dataset.memberAction = 'edit';
+      editBtn.dataset.memberId = member.id;
+      editBtn.disabled = busy;
+      editBtn.setAttribute('aria-label', `Edit ${member.name}`);
+
+      const deleteBtn = createElement('button', 'admin-review-btn is-delete', 'DELETE');
+      deleteBtn.type = 'button';
+      deleteBtn.dataset.memberAction = 'delete';
+      deleteBtn.dataset.memberId = member.id;
+      deleteBtn.disabled = busy;
+      deleteBtn.setAttribute('aria-label', `Remove ${member.name}`);
+
+      actions.append(editBtn, deleteBtn);
+    } else {
+      actions.appendChild(createElement('span', 'driver-empty-value', '—'));
+    }
+
+    actionCell.appendChild(actions);
+    row.append(nameCell, emailCell, statusCell, joinedCell, actionCell);
     return row;
   }
 
   function renderAccountMembers() {
-    const members = state.drivers.slice().sort((a, b) => {
+    const members = state.admins.slice().sort((a, b) => {
       const byStatus = (MEMBER_STATUS_ORDER[normalizeDriverStatus(a.agencyApprovalStatus)] || 9)
         - (MEMBER_STATUS_ORDER[normalizeDriverStatus(b.agencyApprovalStatus)] || 9);
       if (byStatus !== 0) return byStatus;
@@ -917,33 +1024,237 @@
 
     if (els.accountMembersSubtitle) {
       els.accountMembersSubtitle.textContent = hasAgency
-        ? `Driver accounts linked to ${state.user.agencyName}.`
-        : 'Driver accounts linked to your agency.';
+        ? `Administrator accounts linked to ${state.user.agencyName}.`
+        : 'Administrator accounts linked to your agency.';
     }
 
     if (els.accountMembersRefresh) {
-      els.accountMembersRefresh.disabled = state.driversLoading;
-      els.accountMembersRefresh.classList.toggle('is-spinning', state.driversLoading);
+      els.accountMembersRefresh.disabled = state.adminsLoading;
+      els.accountMembersRefresh.classList.toggle('is-spinning', state.adminsLoading);
     }
 
-    const showEmpty = !state.driversLoading && state.driversLoaded && !members.length;
+    const showEmpty = !state.adminsLoading && state.adminsLoaded && !members.length;
     if (els.accountMembersEmpty) els.accountMembersEmpty.hidden = !showEmpty;
     if (els.accountMembersTableWrap) els.accountMembersTableWrap.hidden = !members.length;
     if (!els.accountMembersList) return;
 
-    const renderKey = JSON.stringify(members.map((member) => [
-      member.id,
-      member.name,
-      member.email,
-      member.agencyApprovalStatus,
-      member.agencyReviewedAt,
-      member.agencyRequestedAt
-    ]));
-    if (renderKey === state.membersRenderKey) return;
-    state.membersRenderKey = renderKey;
+    const renderKey = JSON.stringify({
+      reviewing: state.memberReviewingKey,
+      dialogBusy: state.memberDialogBusy,
+      list: members.map((member) => [
+        member.id,
+        member.name,
+        member.email,
+        member.isOwner,
+        member.agencyApprovalStatus,
+        member.agencyReviewedAt,
+        member.agencyRequestedAt
+      ])
+    });
+    if (renderKey === state.adminsRenderKey) return;
+    state.adminsRenderKey = renderKey;
     const fragment = document.createDocumentFragment();
     members.forEach((member) => fragment.appendChild(buildMemberRow(member)));
     els.accountMembersList.replaceChildren(fragment);
+  }
+
+  async function loadAdmins({ force = false, silent = false } = {}) {
+    if (!state.user || state.user.role !== 'admin' || !Backend || state.adminsLoading) return;
+    if (!force && state.adminsLoaded && Date.now() - state.adminsFetchedAt < 4000) return;
+    state.adminsLoading = true;
+    renderAccountMembers();
+    try {
+      const list = await Backend.getAgencyAdmins();
+      if (!state.user || state.user.role !== 'admin') return;
+      state.admins = (Array.isArray(list) ? list : [])
+        .map(normalizeMember)
+        .filter((member) => member.id);
+      state.adminsLoaded = true;
+      state.adminsFetchedAt = Date.now();
+      state.adminsError = '';
+    } catch (error) {
+      if (isAuthError(error)) {
+        window.location.replace(LOGIN_URL);
+        return;
+      }
+      state.adminsError = (error && error.message) || 'Could not load agency members.';
+      if (!silent && state.adminsLoaded) setMembersFeedback('error', state.adminsError);
+    } finally {
+      state.adminsLoading = false;
+      if (state.ready) renderAccountMembers();
+    }
+  }
+
+  async function handleMemberReview(memberId, decision) {
+    if (!state.user || state.user.role !== 'admin' || state.memberReviewingKey || !Backend) return;
+    const member = state.admins.find((item) => item.id === memberId);
+    if (!member) return;
+    if (decision !== 'approved' && decision !== 'rejected') return;
+    state.memberReviewingKey = `${memberId}:${decision}`;
+    renderAccountMembers();
+    try {
+      const updated = await Backend.reviewAgencyAdmin(memberId, decision);
+      if (!state.user || state.user.role !== 'admin') return;
+      if (decision === 'approved') {
+        const merged = normalizeMember({
+          ...member,
+          ...(updated && typeof updated === 'object' ? updated : {}),
+          agencyApprovalStatus: 'approved'
+        });
+        state.admins = state.admins.map((item) => (item.id === memberId ? merged : item));
+        setMembersFeedback('success', `Approved ${merged.name}.`);
+      } else {
+        // Declined members leave the agency and disappear from the list.
+        state.admins = state.admins.filter((item) => item.id !== memberId);
+        setMembersFeedback('success', `Declined ${member.name}.`);
+      }
+      state.adminsFetchedAt = Date.now();
+    } catch (error) {
+      if (isAuthError(error)) {
+        window.location.replace(LOGIN_URL);
+        return;
+      }
+      if (error && error.code === 'MEMBER_NOT_FOUND') loadAdmins({ force: true, silent: true });
+      setMembersFeedback('error', (error && error.message) || 'Could not update this administrator. Please try again.');
+    } finally {
+      state.memberReviewingKey = '';
+      if (state.ready) renderAccountMembers();
+    }
+  }
+
+  function setMemberDialogError(message) {
+    if (!els.memberDialogError) return;
+    els.memberDialogError.textContent = message || '';
+    els.memberDialogError.hidden = !message;
+  }
+
+  function updateMemberDialogBusy() {
+    const busy = state.memberDialogBusy;
+    const mode = state.memberDialogMode;
+    if (els.memberDialogSave) {
+      els.memberDialogSave.disabled = busy;
+      els.memberDialogSave.textContent = busy && mode === 'edit' ? 'Saving…' : 'Save changes';
+    }
+    if (els.memberDialogDelete) {
+      els.memberDialogDelete.disabled = busy;
+      els.memberDialogDelete.textContent = busy && mode === 'delete' ? 'REMOVING…' : 'DELETE';
+    }
+    if (els.memberDialogCancel) els.memberDialogCancel.disabled = busy;
+    if (els.memberDialogClose) els.memberDialogClose.disabled = busy;
+    if (els.memberEditName) els.memberEditName.disabled = busy;
+  }
+
+  function closeMemberDialog() {
+    if (!els.memberDialog || state.memberDialogBusy) return;
+    if (typeof els.memberDialog.close === 'function' && els.memberDialog.open) {
+      els.memberDialog.close();
+    } else {
+      els.memberDialog.removeAttribute('open');
+    }
+    state.memberDialogMode = '';
+    state.memberDialogMemberId = '';
+    setMemberDialogError('');
+  }
+
+  function openMemberDialog(mode, memberId) {
+    if (!els.memberDialog || state.memberDialogBusy) return;
+    const member = state.admins.find((item) => item.id === memberId);
+    if (!member || member.isOwner) return;
+    const editing = mode === 'edit';
+    state.memberDialogMode = editing ? 'edit' : 'delete';
+    state.memberDialogMemberId = member.id;
+    state.memberDialogBusy = false;
+    setMemberDialogError('');
+    if (els.memberDialogKicker) els.memberDialogKicker.textContent = editing ? 'Edit administrator' : 'Remove administrator';
+    if (els.memberDialogTitle) els.memberDialogTitle.textContent = editing ? 'Edit administrator' : 'Remove administrator';
+    if (els.memberEditFields) els.memberEditFields.hidden = !editing;
+    if (els.memberDeleteCopy) els.memberDeleteCopy.hidden = editing;
+    if (els.memberDialogSave) els.memberDialogSave.hidden = !editing;
+    if (els.memberDialogDelete) els.memberDialogDelete.hidden = editing;
+    if (els.memberDeleteName) els.memberDeleteName.textContent = member.name || 'this administrator';
+    if (els.memberEditName) els.memberEditName.value = member.name || '';
+    if (els.memberEditEmail) els.memberEditEmail.textContent = member.email || 'No email on file';
+    updateMemberDialogBusy();
+    if (typeof els.memberDialog.showModal === 'function') {
+      if (!els.memberDialog.open) els.memberDialog.showModal();
+    } else {
+      els.memberDialog.setAttribute('open', '');
+    }
+    if (editing && els.memberEditName) window.setTimeout(() => els.memberEditName.focus(), 30);
+  }
+
+  async function handleMemberEditSubmit(event) {
+    event.preventDefault();
+    if (state.memberDialogBusy || state.memberDialogMode !== 'edit' || !Backend) return;
+    const memberId = state.memberDialogMemberId;
+    const member = state.admins.find((item) => item.id === memberId);
+    if (!member) return;
+    const name = normalizeName(els.memberEditName ? els.memberEditName.value : '');
+    if (name.length < 2 || name.length > 60) {
+      setMemberDialogError('Enter an administrator name (2–60 characters).');
+      if (els.memberEditName) els.memberEditName.focus();
+      return;
+    }
+    state.memberDialogBusy = true;
+    updateMemberDialogBusy();
+    setMemberDialogError('');
+    let updatedName = '';
+    try {
+      const updated = await Backend.updateAgencyAdmin(memberId, { name });
+      if (!state.user || state.user.role !== 'admin') return;
+      const merged = normalizeMember({
+        ...member,
+        ...(updated && typeof updated === 'object' ? updated : {}),
+        name: updated && updated.name ? updated.name : name
+      });
+      state.admins = state.admins.map((item) => (item.id === memberId ? merged : item));
+      state.adminsFetchedAt = Date.now();
+      updatedName = merged.name;
+    } catch (error) {
+      if (isAuthError(error)) {
+        window.location.replace(LOGIN_URL);
+        return;
+      }
+      setMemberDialogError((error && error.message) || 'Could not update this administrator. Please try again.');
+      return;
+    } finally {
+      state.memberDialogBusy = false;
+      updateMemberDialogBusy();
+      if (state.ready) renderAccountMembers();
+    }
+    closeMemberDialog();
+    setMembersFeedback('success', `Updated ${updatedName}.`);
+  }
+
+  async function handleMemberDeleteConfirm() {
+    if (state.memberDialogBusy || state.memberDialogMode !== 'delete' || !Backend) return;
+    const memberId = state.memberDialogMemberId;
+    const member = state.admins.find((item) => item.id === memberId);
+    if (!member) return;
+    const removedName = member.name || 'Administrator';
+    state.memberDialogBusy = true;
+    updateMemberDialogBusy();
+    setMemberDialogError('');
+    try {
+      await Backend.deleteAgencyAdmin(memberId);
+      if (!state.user || state.user.role !== 'admin') return;
+      state.admins = state.admins.filter((item) => item.id !== memberId);
+      state.adminsFetchedAt = Date.now();
+    } catch (error) {
+      if (isAuthError(error)) {
+        window.location.replace(LOGIN_URL);
+        return;
+      }
+      if (error && error.code === 'MEMBER_NOT_FOUND') loadAdmins({ force: true, silent: true });
+      setMemberDialogError((error && error.message) || 'Could not remove this administrator. Please try again.');
+      return;
+    } finally {
+      state.memberDialogBusy = false;
+      updateMemberDialogBusy();
+      if (state.ready) renderAccountMembers();
+    }
+    closeMemberDialog();
+    setMembersFeedback('success', `Removed ${removedName} from your agency.`);
   }
 
   function isDirty() {
@@ -1262,13 +1573,56 @@
 
   if (els.accountMembersRefresh) {
     els.accountMembersRefresh.addEventListener('click', () => {
-      loadDrivers({ force: true });
+      loadAdmins({ force: true });
+    });
+  }
+
+  if (els.accountMembersList) {
+    els.accountMembersList.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-member-action]');
+      if (!button || button.disabled) return;
+      const action = button.dataset.memberAction;
+      if (action === 'approved') {
+        handleMemberReview(button.dataset.memberId, 'approved');
+      } else if (action === 'rejected') {
+        handleMemberReview(button.dataset.memberId, 'rejected');
+      } else if (action === 'edit' || action === 'delete') {
+        openMemberDialog(action, button.dataset.memberId);
+      }
+    });
+  }
+
+  if (els.memberForm) {
+    els.memberForm.addEventListener('submit', handleMemberEditSubmit);
+  }
+  if (els.memberDialogDelete) {
+    els.memberDialogDelete.addEventListener('click', handleMemberDeleteConfirm);
+  }
+  if (els.memberDialogCancel) {
+    els.memberDialogCancel.addEventListener('click', closeMemberDialog);
+  }
+  if (els.memberDialogClose) {
+    els.memberDialogClose.addEventListener('click', closeMemberDialog);
+  }
+  if (els.memberDialog) {
+    els.memberDialog.addEventListener('cancel', (event) => {
+      if (state.memberDialogBusy) event.preventDefault();
+    });
+    els.memberDialog.addEventListener('close', () => {
+      if (state.memberDialogBusy) return;
+      state.memberDialogMode = '';
+      state.memberDialogMemberId = '';
+      setMemberDialogError('');
+    });
+    els.memberDialog.addEventListener('click', (event) => {
+      if (event.target === els.memberDialog) closeMemberDialog();
     });
   }
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden || !state.ready || !state.user || state.user.role !== 'admin') return;
     loadDrivers({ silent: true });
+    loadAdmins({ silent: true });
   });
 
   if (els.nameInput) {
@@ -1394,6 +1748,7 @@
     document.body.dataset.role = 'admin';
 
     loadDrivers({ force: true, silent: true });
+    loadAdmins({ force: true, silent: true });
     startDriversPolling();
 
     const params = new URLSearchParams(window.location.search);

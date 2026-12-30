@@ -32,11 +32,20 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/agencyDrivers/$(driverUid)).data.agencyId == myAgencyId();
     }
 
-    // User profile documents: a signed-in user can read/write their own. The
-    // administrator of a linked driver's agency may update only the driver's
-    // display name, plate number, and timestamp.
+    // User profile documents: a signed-in user can read/write their own.
+    // Administrators of the same agency can read each other's profiles and
+    // manage agency membership (approve, rename, or remove a co-administrator),
+    // but never the agency owner account. An administrator can never change
+    // their own membership approval status (no self-approval).
     match /users/{uid} {
-      allow read: if signedIn() && request.auth.uid == uid;
+      allow read: if signedIn() && (
+        request.auth.uid == uid
+        || (
+          isAdmin()
+          && resource.data.role == 'admin'
+          && resource.data.agencyId == myAgencyId()
+        )
+      );
       allow create, delete: if signedIn() && request.auth.uid == uid;
       allow update: if signedIn() && (
         (
@@ -44,6 +53,10 @@ service cloud.firestore {
           // A profile's role is fixed at creation, and administrator agency
           // membership (agencyId) cannot be pointed at another agency.
           && request.resource.data.role == resource.data.role
+          && (
+            resource.data.role != 'admin'
+            || request.resource.data.agencyApprovalStatus == resource.data.agencyApprovalStatus
+          )
           && (
             resource.data.role != 'admin'
             || !('agencyId' in request.resource.data.diff(resource.data).affectedKeys())
@@ -70,6 +83,43 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'name', 'busPlateNumber', 'updatedAt'
           ])
+        )
+        || (
+          // A same-agency administrator manages co-administrator membership.
+          isAdmin()
+          && request.auth.uid != uid
+          && exists(/databases/$(database)/documents/users/$(uid))
+          && get(/databases/$(database)/documents/users/$(uid)).data.role == 'admin'
+          && get(/databases/$(database)/documents/users/$(uid)).data.agencyId == myAgencyId()
+          // The agency owner account can never be managed here.
+          && get(/databases/$(database)/documents/users/$(uid)).data.agencyId != uid
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.email == resource.data.email
+          && (
+            // Approve a pending co-administrator.
+            (
+              request.resource.data.agencyId == resource.data.agencyId
+              && request.resource.data.agencyApprovalStatus == 'approved'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'agencyApprovalStatus', 'agencyReviewedAt', 'updatedAt'
+              ])
+            )
+            // Edit a co-administrator's display name.
+            || (
+              request.resource.data.agencyId == resource.data.agencyId
+              && request.resource.data.agencyApprovalStatus == resource.data.agencyApprovalStatus
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'updatedAt'])
+            )
+            // Decline or remove: clear the agency membership entirely.
+            || (
+              request.resource.data.agencyId == null
+              && request.resource.data.agencyApprovalStatus == 'none'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'agencyId', 'agencyName', 'agencyLogo', 'agencyApprovalStatus',
+                'agencyRequestedAt', 'agencyReviewedAt', 'updatedAt'
+              ])
+            )
+          )
         )
       );
     }

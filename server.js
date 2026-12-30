@@ -281,6 +281,20 @@ function publicDriverApplication(driver) {
   };
 }
 
+function publicAdminMember(user, agencyId) {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    isOwner: user.id === agencyId,
+    agencyId: user.agencyId || null,
+    agencyApprovalStatus: normalizeAgencyApprovalStatus(user.agencyApprovalStatus),
+    agencyRequestedAt: Number.isFinite(Number(user.agencyRequestedAt)) && Number(user.agencyRequestedAt) > 0 ? Number(user.agencyRequestedAt) : null,
+    agencyReviewedAt: Number.isFinite(Number(user.agencyReviewedAt)) && Number(user.agencyReviewedAt) > 0 ? Number(user.agencyReviewedAt) : null,
+    updatedAt: Number(user.updatedAt) || Number(user.createdAt) || 0
+  };
+}
+
 function linkedAgencyForDriver(driver) {
   if (!driver || driver.role !== 'driver' || !driver.agencyId) return null;
   const agency = findAgency(driver.agencyId);
@@ -568,8 +582,8 @@ async function handleApi(req, res, pathname) {
       agencyId: chosenAgency ? chosenAgency.id : null,
       agencyName: chosenAgency ? chosenAgency.agencyName : null,
       agencyLogo: chosenAgency ? chosenAgency.agencyLogo || null : null,
-      agencyApprovalStatus: 'none',
-      agencyRequestedAt: null,
+      agencyApprovalStatus: chosenAgency ? 'pending' : 'none',
+      agencyRequestedAt: chosenAgency ? Date.now() : null,
       agencyReviewedAt: null,
       createdAt: Date.now()
     };
@@ -828,6 +842,114 @@ async function handleApi(req, res, pathname) {
     saveDb();
     if (endedTravel) broadcastBuses();
     return sendJson(res, 200, { driver: { ...publicDriverApplication(driver), removed: true } });
+  }
+
+  if (method === 'GET' && pathname === '/api/admin/members') {
+    const admin = requireAdmin(req);
+    const agencyId = adminAgencyId(admin);
+    const members = db.users
+      .filter((item) => item.role === 'admin' && item.agencyId === agencyId && item.id !== admin.id)
+      .map((item) => publicAdminMember(item, agencyId))
+      .sort((a, b) => {
+        const aPending = a.agencyApprovalStatus === 'pending' ? 0 : 1;
+        const bPending = b.agencyApprovalStatus === 'pending' ? 0 : 1;
+        if (aPending !== bPending) return aPending - bPending;
+        return (b.agencyRequestedAt || 0) - (a.agencyRequestedAt || 0);
+      });
+    return sendJson(res, 200, { members });
+  }
+
+  if (method === 'POST' && pathname === '/api/admin/members/approval') {
+    const admin = requireAdmin(req);
+    const body = await readJsonBody(req);
+    const memberId = String(body.memberId || '').trim();
+    const decision = body.decision;
+    if (!memberId) {
+      throw new HttpError(400, 'Choose an administrator to review.', 'INVALID_MEMBER');
+    }
+    if (memberId === admin.id) {
+      throw new HttpError(400, 'You cannot review your own account.', 'INVALID_MEMBER');
+    }
+    if (decision !== 'approved' && decision !== 'rejected') {
+      throw new HttpError(400, 'Choose whether to approve or decline this administrator.', 'INVALID_DECISION');
+    }
+    const agencyId = adminAgencyId(admin);
+    const member = db.users.find((item) => item.id === memberId && item.role === 'admin' && item.agencyId === agencyId);
+    if (!member) {
+      throw new HttpError(404, 'Administrator not found for your agency.', 'MEMBER_NOT_FOUND');
+    }
+    if (member.id === agencyId) {
+      throw new HttpError(403, 'The agency owner account cannot be changed here.', 'OWNER_PROTECTED');
+    }
+    const now = Date.now();
+    if (decision === 'approved') {
+      member.agencyApprovalStatus = 'approved';
+      member.agencyReviewedAt = now;
+    } else {
+      member.agencyId = null;
+      member.agencyName = null;
+      member.agencyLogo = null;
+      member.agencyApprovalStatus = 'none';
+      member.agencyRequestedAt = null;
+      member.agencyReviewedAt = null;
+    }
+    member.updatedAt = now;
+    saveDb();
+    return sendJson(res, 200, { member: publicAdminMember(member, agencyId) });
+  }
+
+  if (method === 'POST' && pathname === '/api/admin/members/update') {
+    const admin = requireAdmin(req);
+    const body = await readJsonBody(req);
+    const memberId = String(body.memberId || '').trim();
+    if (!memberId) {
+      throw new HttpError(400, 'Choose an administrator to edit.', 'INVALID_MEMBER');
+    }
+    if (memberId === admin.id) {
+      throw new HttpError(400, 'Use the profile popup to edit your own account.', 'INVALID_MEMBER');
+    }
+    const agencyId = adminAgencyId(admin);
+    const member = db.users.find((item) => item.id === memberId && item.role === 'admin' && item.agencyId === agencyId);
+    if (!member) {
+      throw new HttpError(404, 'Administrator not found for your agency.', 'MEMBER_NOT_FOUND');
+    }
+    if (member.id === agencyId) {
+      throw new HttpError(403, 'The agency owner account cannot be changed here.', 'OWNER_PROTECTED');
+    }
+    member.name = validateName(body.name);
+    member.updatedAt = Date.now();
+    saveDb();
+    return sendJson(res, 200, { member: publicAdminMember(member, agencyId) });
+  }
+
+  if (method === 'POST' && pathname === '/api/admin/members/delete') {
+    const admin = requireAdmin(req);
+    const body = await readJsonBody(req);
+    const memberId = String(body.memberId || '').trim();
+    if (!memberId) {
+      throw new HttpError(400, 'Choose an administrator to remove.', 'INVALID_MEMBER');
+    }
+    if (memberId === admin.id) {
+      throw new HttpError(400, 'You cannot remove your own account.', 'INVALID_MEMBER');
+    }
+    const agencyId = adminAgencyId(admin);
+    const member = db.users.find((item) => item.id === memberId && item.role === 'admin' && item.agencyId === agencyId);
+    if (!member) {
+      throw new HttpError(404, 'Administrator not found for your agency.', 'MEMBER_NOT_FOUND');
+    }
+    if (member.id === agencyId) {
+      throw new HttpError(403, 'The agency owner account cannot be changed here.', 'OWNER_PROTECTED');
+    }
+    const now = Date.now();
+    member.agencyId = null;
+    member.agencyName = null;
+    member.agencyLogo = null;
+    member.agencyApprovalStatus = 'none';
+    member.agencyRequestedAt = null;
+    member.agencyReviewedAt = null;
+    member.updatedAt = now;
+    saveDb();
+    return sendJson(res, 200, { member: { ...publicAdminMember(member, agencyId), removed: true } });
   }
 
   if (method === 'GET' && pathname === '/api/buses') {

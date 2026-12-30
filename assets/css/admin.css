@@ -2435,6 +2435,24 @@ button.admin-account-avatar:focus-visible {
   color: #b91c1c;
 }
 
+.admin-owner-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 7px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid #c7d7f5;
+  background: #eef5ff;
+  color: #1d4ed8;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 1.4;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+
 /* --------------------------------------------------------------------------
    Minimal dashboard + tab visibility
    -------------------------------------------------------------------------- */

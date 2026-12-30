@@ -296,6 +296,21 @@
     };
   }
 
+  function publicAdminMember(id, data, agencyId) {
+    const source = data && typeof data === 'object' ? data : {};
+    const key = String(id || '').trim();
+    return {
+      id: key,
+      name: String(source.name || 'Unknown administrator'),
+      email: String(source.email || ''),
+      isOwner: Boolean(agencyId) && key === String(agencyId),
+      agencyApprovalStatus: normalizeAgencyApprovalStatus(source.agencyApprovalStatus),
+      agencyRequestedAt: profileTimestamp(source.agencyRequestedAt),
+      agencyReviewedAt: profileTimestamp(source.agencyReviewedAt),
+      updatedAt: Number(source.updatedAt) || 0
+    };
+  }
+
   function normalizeAdminAgencyChoice(value) {
     const id = String(value || '').trim();
     if (!id || id.toLowerCase() === 'new') return null;
@@ -858,8 +873,8 @@
         agencyId: chosenAgency ? chosenAgency.id : null,
         agencyName: chosenAgency ? chosenAgency.agencyName : null,
         agencyLogo: chosenAgency ? chosenAgency.agencyLogo : null,
-        agencyApprovalStatus: 'none',
-        agencyRequestedAt: null,
+        agencyApprovalStatus: chosenAgency ? 'pending' : 'none',
+        agencyRequestedAt: chosenAgency ? now : null,
         agencyReviewedAt: null,
         provider: 'password',
         createdAt: now,
@@ -993,8 +1008,8 @@
         agencyId: chosenAgency ? chosenAgency.id : null,
         agencyName: chosenAgency ? chosenAgency.agencyName : null,
         agencyLogo: chosenAgency ? chosenAgency.agencyLogo : null,
-        agencyApprovalStatus: 'none',
-        agencyRequestedAt: null,
+        agencyApprovalStatus: chosenAgency ? 'pending' : 'none',
+        agencyRequestedAt: chosenAgency ? now : null,
         agencyReviewedAt: null,
         provider: 'google.com',
         createdAt: now,
@@ -1501,6 +1516,173 @@
       return { ...publicDriverApplication(id, existing), removed: true };
     },
 
+    async getAgencyAdmins() {
+      const instance = await loadFirebase();
+      const user = requireFirebaseUser(instance);
+      let profile;
+      try {
+        profile = await ensureProfile(instance, user);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      if (profile.role !== 'admin') throw makeError('Only administrator accounts can view agency members.', 403, 'FORBIDDEN');
+      const agencyId = profile.agencyId || user.uid;
+      try {
+        const snapshot = await instance.fsMod.getDocs(instance.fsMod.query(
+          instance.fsMod.collection(instance.fs, 'users'),
+          instance.fsMod.where('role', '==', 'admin'),
+          instance.fsMod.where('agencyId', '==', agencyId)
+        ));
+        const members = [];
+        snapshot.forEach((docSnap) => {
+          if (docSnap.id === user.uid) return; // never list the signed-in admin themselves
+          members.push(publicAdminMember(docSnap.id, docSnap.data(), agencyId));
+        });
+        return members;
+      } catch (error) {
+        throw firebaseError(error);
+      }
+    },
+
+    async reviewAgencyAdmin(memberId, decision) {
+      const instance = await loadFirebase();
+      const user = requireFirebaseUser(instance);
+      let profile;
+      try {
+        profile = await ensureProfile(instance, user);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      if (profile.role !== 'admin') throw makeError('Only administrator accounts can review members.', 403, 'FORBIDDEN');
+      const id = String(memberId || '').trim();
+      if (!id) throw makeError('Choose an administrator to review.', 400, 'INVALID_MEMBER');
+      if (id === user.uid) throw makeError('You cannot review your own account.', 400, 'INVALID_MEMBER');
+      if (decision !== 'approved' && decision !== 'rejected') {
+        throw makeError('Choose whether to approve or decline this administrator.', 400, 'INVALID_DECISION');
+      }
+      const agencyId = profile.agencyId || user.uid;
+      const ref = firestoreDoc(instance, 'users', id);
+      let snapshot;
+      try {
+        snapshot = await instance.fsMod.getDoc(ref);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      if (!snapshot.exists() || !snapshot.data()
+        || snapshot.data().role !== 'admin' || snapshot.data().agencyId !== agencyId) {
+        throw makeError('Administrator not found for your agency.', 404, 'MEMBER_NOT_FOUND');
+      }
+      if (id === agencyId) {
+        throw makeError('The agency owner account cannot be changed here.', 403, 'OWNER_PROTECTED');
+      }
+      const existing = snapshot.data();
+      const now = fbNow();
+      const patch = decision === 'approved'
+        ? { agencyApprovalStatus: 'approved', agencyReviewedAt: now, updatedAt: now }
+        : {
+            agencyId: null,
+            agencyName: null,
+            agencyLogo: null,
+            agencyApprovalStatus: 'none',
+            agencyRequestedAt: null,
+            agencyReviewedAt: null,
+            updatedAt: now
+          };
+      try {
+        await instance.fsMod.setDoc(ref, patch, { merge: true });
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      return publicAdminMember(id, { ...existing, ...patch }, agencyId);
+    },
+
+    async updateAgencyAdmin(memberId, payload) {
+      const instance = await loadFirebase();
+      const user = requireFirebaseUser(instance);
+      let profile;
+      try {
+        profile = await ensureProfile(instance, user);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      if (profile.role !== 'admin') throw makeError('Only administrator accounts can update members.', 403, 'FORBIDDEN');
+      const id = String(memberId || '').trim();
+      if (!id) throw makeError('Choose an administrator to edit.', 400, 'INVALID_MEMBER');
+      if (id === user.uid) throw makeError('Use the profile popup to edit your own account.', 400, 'INVALID_MEMBER');
+      const agencyId = profile.agencyId || user.uid;
+      const ref = firestoreDoc(instance, 'users', id);
+      let snapshot;
+      try {
+        snapshot = await instance.fsMod.getDoc(ref);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      if (!snapshot.exists() || !snapshot.data()
+        || snapshot.data().role !== 'admin' || snapshot.data().agencyId !== agencyId) {
+        throw makeError('Administrator not found for your agency.', 404, 'MEMBER_NOT_FOUND');
+      }
+      if (id === agencyId) {
+        throw makeError('The agency owner account cannot be changed here.', 403, 'OWNER_PROTECTED');
+      }
+      const existing = snapshot.data();
+      const name = validateName(payload && payload.name);
+      const now = fbNow();
+      const patch = { name, updatedAt: now };
+      try {
+        await instance.fsMod.setDoc(ref, patch, { merge: true });
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      return publicAdminMember(id, { ...existing, ...patch }, agencyId);
+    },
+
+    async deleteAgencyAdmin(memberId) {
+      const instance = await loadFirebase();
+      const user = requireFirebaseUser(instance);
+      let profile;
+      try {
+        profile = await ensureProfile(instance, user);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      if (profile.role !== 'admin') throw makeError('Only administrator accounts can remove members.', 403, 'FORBIDDEN');
+      const id = String(memberId || '').trim();
+      if (!id) throw makeError('Choose an administrator to remove.', 400, 'INVALID_MEMBER');
+      if (id === user.uid) throw makeError('You cannot remove your own account.', 400, 'INVALID_MEMBER');
+      const agencyId = profile.agencyId || user.uid;
+      const ref = firestoreDoc(instance, 'users', id);
+      let snapshot;
+      try {
+        snapshot = await instance.fsMod.getDoc(ref);
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      if (!snapshot.exists() || !snapshot.data()
+        || snapshot.data().role !== 'admin' || snapshot.data().agencyId !== agencyId) {
+        throw makeError('Administrator not found for your agency.', 404, 'MEMBER_NOT_FOUND');
+      }
+      if (id === agencyId) {
+        throw makeError('The agency owner account cannot be changed here.', 403, 'OWNER_PROTECTED');
+      }
+      const existing = snapshot.data();
+      const now = fbNow();
+      const patch = {
+        agencyId: null,
+        agencyName: null,
+        agencyLogo: null,
+        agencyApprovalStatus: 'none',
+        agencyRequestedAt: null,
+        agencyReviewedAt: null,
+        updatedAt: now
+      };
+      try {
+        await instance.fsMod.setDoc(ref, patch, { merge: true });
+      } catch (error) {
+        throw firebaseError(error);
+      }
+      return { ...publicAdminMember(id, { ...existing, ...patch }, agencyId), removed: true };
+    },
+
     async setTravel(active, location) {
       const instance = await loadFirebase();
       const user = requireFirebaseUser(instance);
@@ -1885,6 +2067,31 @@
       });
       return data.driver;
     },
+    async getAgencyAdmins() {
+      const data = await request('/admin/members');
+      return Array.isArray(data.members) ? data.members : [];
+    },
+    async reviewAgencyAdmin(memberId, decision) {
+      const data = await request('/admin/members/approval', {
+        method: 'POST',
+        body: { memberId, decision }
+      });
+      return data.member;
+    },
+    async updateAgencyAdmin(memberId, payload) {
+      const data = await request('/admin/members/update', {
+        method: 'POST',
+        body: { memberId, name: payload && payload.name }
+      });
+      return data.member;
+    },
+    async deleteAgencyAdmin(memberId) {
+      const data = await request('/admin/members/delete', {
+        method: 'POST',
+        body: { memberId }
+      });
+      return data.member;
+    },
     async setTravel(active, location) {
       const data = await request('/driver/travel', {
         method: 'POST',
@@ -2068,6 +2275,20 @@
       agencyRequestedAt: profileTimestamp(driver.agencyRequestedAt),
       agencyReviewedAt: profileTimestamp(driver.agencyReviewedAt),
       updatedAt: Number(driver.updatedAt) || Number(driver.createdAt) || 0
+    };
+  }
+
+  function localAdminMember(user, agencyId) {
+    return {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      isOwner: user.id === agencyId,
+      agencyId: user.agencyId || null,
+      agencyApprovalStatus: normalizeAgencyApprovalStatus(user.agencyApprovalStatus),
+      agencyRequestedAt: profileTimestamp(user.agencyRequestedAt),
+      agencyReviewedAt: profileTimestamp(user.agencyReviewedAt),
+      updatedAt: Number(user.updatedAt) || Number(user.createdAt) || 0
     };
   }
 
@@ -2283,6 +2504,7 @@
         }
       }
       const salt = randomSalt();
+      const now = Date.now();
       const user = {
         id: randomId('u'),
         name,
@@ -2295,10 +2517,10 @@
         agencyId: chosenAgency ? chosenAgency.id : null,
         agencyName: chosenAgency ? chosenAgency.agencyName : null,
         agencyLogo: chosenAgency ? chosenAgency.agencyLogo : null,
-        agencyApprovalStatus: 'none',
-        agencyRequestedAt: null,
+        agencyApprovalStatus: chosenAgency ? 'pending' : 'none',
+        agencyRequestedAt: chosenAgency ? now : null,
         agencyReviewedAt: null,
-        createdAt: Date.now()
+        createdAt: now
       };
       users.push(user);
       writeUsers(users);
@@ -2580,6 +2802,101 @@
       notifyLocal();
       return { ...localDriverApplication(driver), removed: true };
     },
+    async getAgencyAdmins() {
+      const user = currentLocalUser();
+      if (!user) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
+      if (user.role !== 'admin') throw makeError('Only administrator accounts can view agency members.', 403, 'FORBIDDEN');
+      const agencyId = adminAgencyId(user);
+      return readUsers()
+        .filter((item) => item.role === 'admin' && item.agencyId === agencyId && item.id !== user.id)
+        .map((item) => localAdminMember(item, agencyId));
+    },
+    async reviewAgencyAdmin(memberId, decision) {
+      const user = currentLocalUser();
+      if (!user) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
+      if (user.role !== 'admin') throw makeError('Only administrator accounts can review members.', 403, 'FORBIDDEN');
+      const id = String(memberId || '').trim();
+      if (!id) throw makeError('Choose an administrator to review.', 400, 'INVALID_MEMBER');
+      if (id === user.id) throw makeError('You cannot review your own account.', 400, 'INVALID_MEMBER');
+      if (decision !== 'approved' && decision !== 'rejected') {
+        throw makeError('Choose whether to approve or decline this administrator.', 400, 'INVALID_DECISION');
+      }
+      const users = readUsers();
+      const admin = users.find((item) => item.id === user.id && item.role === 'admin');
+      if (!admin) throw makeError('Only administrator accounts can review members.', 403, 'FORBIDDEN');
+      const agencyId = adminAgencyId(admin);
+      const member = users.find((item) => item.id === id && item.role === 'admin' && item.agencyId === agencyId);
+      if (!member) throw makeError('Administrator not found for your agency.', 404, 'MEMBER_NOT_FOUND');
+      if (member.id === agencyId) {
+        throw makeError('The agency owner account cannot be changed here.', 403, 'OWNER_PROTECTED');
+      }
+      const now = Date.now();
+      if (decision === 'approved') {
+        member.agencyApprovalStatus = 'approved';
+        member.agencyReviewedAt = now;
+      } else {
+        member.agencyId = null;
+        member.agencyName = null;
+        member.agencyLogo = null;
+        member.agencyApprovalStatus = 'none';
+        member.agencyRequestedAt = null;
+        member.agencyReviewedAt = null;
+      }
+      member.updatedAt = now;
+      writeUsers(users);
+      notifyLocal();
+      return localAdminMember(member, agencyId);
+    },
+    async updateAgencyAdmin(memberId, payload) {
+      const user = currentLocalUser();
+      if (!user) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
+      if (user.role !== 'admin') throw makeError('Only administrator accounts can update members.', 403, 'FORBIDDEN');
+      const id = String(memberId || '').trim();
+      if (!id) throw makeError('Choose an administrator to edit.', 400, 'INVALID_MEMBER');
+      if (id === user.id) throw makeError('Use the profile popup to edit your own account.', 400, 'INVALID_MEMBER');
+      const users = readUsers();
+      const admin = users.find((item) => item.id === user.id && item.role === 'admin');
+      if (!admin) throw makeError('Only administrator accounts can update members.', 403, 'FORBIDDEN');
+      const agencyId = adminAgencyId(admin);
+      const member = users.find((item) => item.id === id && item.role === 'admin' && item.agencyId === agencyId);
+      if (!member) throw makeError('Administrator not found for your agency.', 404, 'MEMBER_NOT_FOUND');
+      if (member.id === agencyId) {
+        throw makeError('The agency owner account cannot be changed here.', 403, 'OWNER_PROTECTED');
+      }
+      member.name = validateName(payload && payload.name);
+      member.updatedAt = Date.now();
+      writeUsers(users);
+      notifyLocal();
+      return localAdminMember(member, agencyId);
+    },
+    async deleteAgencyAdmin(memberId) {
+      const user = currentLocalUser();
+      if (!user) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
+      if (user.role !== 'admin') throw makeError('Only administrator accounts can remove members.', 403, 'FORBIDDEN');
+      const id = String(memberId || '').trim();
+      if (!id) throw makeError('Choose an administrator to remove.', 400, 'INVALID_MEMBER');
+      if (id === user.id) throw makeError('You cannot remove your own account.', 400, 'INVALID_MEMBER');
+      const users = readUsers();
+      const admin = users.find((item) => item.id === user.id && item.role === 'admin');
+      if (!admin) throw makeError('Only administrator accounts can remove members.', 403, 'FORBIDDEN');
+      const agencyId = adminAgencyId(admin);
+      const member = users.find((item) => item.id === id && item.role === 'admin' && item.agencyId === agencyId);
+      if (!member) throw makeError('Administrator not found for your agency.', 404, 'MEMBER_NOT_FOUND');
+      if (member.id === agencyId) {
+        throw makeError('The agency owner account cannot be changed here.', 403, 'OWNER_PROTECTED');
+      }
+      const now = Date.now();
+      member.agencyId = null;
+      member.agencyName = null;
+      member.agencyLogo = null;
+      member.agencyApprovalStatus = 'none';
+      member.agencyRequestedAt = null;
+      member.agencyReviewedAt = null;
+      member.updatedAt = now;
+      writeUsers(users);
+      notifyLocal();
+      return { ...localAdminMember(member, agencyId), removed: true };
+    },
     async setTravel(active, location) {
       const user = currentLocalUser();
       if (!user) throw makeError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
@@ -2745,6 +3062,10 @@
     reviewDriverAgency: (...args) => active().reviewDriverAgency(...args),
     updateAgencyDriver: (...args) => active().updateAgencyDriver(...args),
     deleteAgencyDriver: (...args) => active().deleteAgencyDriver(...args),
+    getAgencyAdmins: (...args) => active().getAgencyAdmins(...args),
+    reviewAgencyAdmin: (...args) => active().reviewAgencyAdmin(...args),
+    updateAgencyAdmin: (...args) => active().updateAgencyAdmin(...args),
+    deleteAgencyAdmin: (...args) => active().deleteAgencyAdmin(...args),
     setTravel: (...args) => active().setTravel(...args),
     sendLocation: (...args) => active().sendLocation(...args),
     getBuses: (...args) => active().getBuses(...args),

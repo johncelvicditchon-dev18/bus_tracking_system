@@ -366,84 +366,8 @@
             <div class="admin-section-head">
               <div>
                 <h2 id="account-section-title">Account</h2>
-                <p>Sign-in details and access.</p>
+                <p>Administrators linked to your agency.</p>
               </div>
-            </div>
-
-            <div class="admin-account-grid">
-              <section class="admin-card admin-card--account" aria-labelledby="account-details-title">
-                <div class="admin-card-head">
-                  <span class="admin-card-icon" aria-hidden="true">
-                    <svg class="icon"><use href="#i-user"></use></svg>
-                  </span>
-                  <div class="admin-card-head-copy">
-                    <h2 id="account-details-title">Account details</h2>
-                    <p>Sign-in identity.</p>
-                  </div>
-                </div>
-
-                <dl class="admin-detail-list">
-                  <div>
-                    <dt>Full name</dt>
-                    <dd id="account-name">Administrator</dd>
-                  </div>
-                  <div>
-                    <dt>Email address</dt>
-                    <dd id="account-email">Loading…</dd>
-                  </div>
-                  <div>
-                    <dt>Role</dt>
-                    <dd><span class="admin-inline-badge"><svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg> Administrator</span></dd>
-                  </div>
-                  <div>
-                    <dt>Agency</dt>
-                    <dd id="account-agency">Not set up yet</dd>
-                  </div>
-                </dl>
-              </section>
-
-              <section class="admin-card admin-card--access" aria-labelledby="account-access-title">
-                <div class="admin-card-head">
-                  <span class="admin-card-icon admin-card-icon--amber" aria-hidden="true">
-                    <svg class="icon"><use href="#i-lock"></use></svg>
-                  </span>
-                  <div class="admin-card-head-copy">
-                    <h2 id="account-access-title">Access</h2>
-                    <p>Admin workspace only.</p>
-                  </div>
-                </div>
-
-                <ul class="admin-access-list">
-                  <li>
-                    <span class="admin-access-icon admin-access-icon--ok" aria-hidden="true"><svg class="icon"><use href="#i-check"></use></svg></span>
-                    <div>
-                      <strong>Agency profile</strong>
-                      <span>Edit your agency name and logo.</span>
-                    </div>
-                  </li>
-                  <li>
-                    <span class="admin-access-icon admin-access-icon--ok" aria-hidden="true"><svg class="icon"><use href="#i-users"></use></svg></span>
-                    <div>
-                      <strong>Drivers</strong>
-                      <span>Approve, edit, or remove linked drivers.</span>
-                    </div>
-                  </li>
-                  <li>
-                    <span class="admin-access-icon admin-access-icon--locked" aria-hidden="true"><svg class="icon"><use href="#i-lock"></use></svg></span>
-                    <div>
-                      <strong>Map disabled</strong>
-                      <span>Use a passenger or driver account for the live map.</span>
-                    </div>
-                  </li>
-                </ul>
-
-                <div class="admin-access-footer">
-                  <button type="button" class="admin-secondary-signout" data-admin-signout aria-label="Sign out">
-                    <svg class="icon" aria-hidden="true"><use href="#i-logout"></use></svg>
-                    <span>Sign out</span>
-                  </button>
-                </div>
-              </section>
             </div>
 
             <section class="admin-card admin-card--members" aria-labelledby="account-members-title">
@@ -452,10 +376,10 @@
                   <svg class="icon"><use href="#i-users"></use></svg>
                 </span>
                 <div class="admin-card-head-copy">
-                  <h2 id="account-members-title">Accounts that joined your agency</h2>
-                  <p id="account-members-subtitle">Driver accounts linked to your agency.</p>
+                  <h2 id="account-members-title">Administrators who joined your agency</h2>
+                  <p id="account-members-subtitle">Administrator accounts linked to your agency.</p>
                 </div>
-                <button type="button" id="account-members-refresh" class="admin-refresh-btn" aria-label="Refresh joined accounts">
+                <button type="button" id="account-members-refresh" class="admin-refresh-btn" aria-label="Refresh joined administrators">
                   <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
                   <span>Refresh</span>
                 </button>
@@ -463,18 +387,19 @@
 
               <div id="account-members-empty" class="drivers-empty" hidden>
                 <span class="drivers-empty-icon" aria-hidden="true"><svg class="icon"><use href="#i-users"></use></svg></span>
-                <strong>No accounts yet</strong>
-                <p>Driver accounts that join your agency will appear here.</p>
+                <strong>No administrators yet</strong>
+                <p>Administrator accounts that join your agency will appear here for approval.</p>
               </div>
 
               <div id="account-members-table-wrap" class="drivers-table-wrap" hidden>
                 <table class="drivers-table account-members-table">
                   <thead>
                     <tr>
-                      <th scope="col">DRIVER NAME</th>
+                      <th scope="col">ADMINISTRATOR NAME</th>
                       <th scope="col">GMAIL ACCOUNT</th>
                       <th scope="col">STATUS</th>
                       <th scope="col">JOINED</th>
+                      <th scope="col">ACTION</th>
                     </tr>
                   </thead>
                   <tbody id="account-members-list" class="drivers-list" aria-live="polite"></tbody>
@@ -582,6 +507,41 @@
       <div class="admin-dialog-actions">
         <button type="button" class="admin-dialog-btn" id="admin-profile-dialog-cancel">Cancel</button>
         <button type="submit" class="admin-dialog-btn admin-dialog-btn--primary" id="admin-profile-dialog-save">Save changes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="admin-member-dialog" class="admin-dialog" aria-labelledby="admin-member-dialog-title">
+    <form id="admin-member-form" class="admin-dialog-form" novalidate>
+      <div class="admin-dialog-head">
+        <div>
+          <p class="admin-dialog-kicker" id="admin-member-dialog-kicker">Edit administrator</p>
+          <h2 id="admin-member-dialog-title">Edit administrator</h2>
+        </div>
+        <button type="button" class="admin-dialog-close" id="admin-member-dialog-close" aria-label="Close dialog">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+
+      <div id="admin-member-edit-fields" class="admin-dialog-fields">
+        <div class="admin-dialog-field">
+          <label for="admin-member-edit-name">Administrator name</label>
+          <input id="admin-member-edit-name" name="memberName" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" maxlength="60" placeholder="Administrator full name" required>
+        </div>
+        <div class="admin-dialog-readonly">
+          <span>Gmail account</span>
+          <strong id="admin-member-edit-email">—</strong>
+          <small>Sign-in email cannot be changed here.</small>
+        </div>
+      </div>
+
+      <p id="admin-member-delete-copy" class="admin-dialog-message" hidden>Remove <strong id="admin-member-delete-name">this administrator</strong> from your agency? They will keep their account but will no longer be part of your agency.</p>
+      <p id="admin-member-dialog-error" class="admin-dialog-error" role="alert" hidden></p>
+
+      <div class="admin-dialog-actions">
+        <button type="button" class="admin-dialog-btn" id="admin-member-dialog-cancel">Cancel</button>
+        <button type="submit" class="admin-dialog-btn admin-dialog-btn--primary" id="admin-member-dialog-save">Save changes</button>
+        <button type="button" class="admin-dialog-btn admin-dialog-btn--danger" id="admin-member-dialog-delete" hidden>DELETE</button>
       </div>
     </form>
   </dialog>
