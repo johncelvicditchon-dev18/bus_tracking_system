@@ -49,17 +49,15 @@
   <link rel="preload" as="image" href="assets/icons/passenger-location.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://maps.googleapis.com">
+  <link rel="preconnect" href="https://maps.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="assets/vendor/maplibre/maplibre-gl.css">
-  <link rel="stylesheet" href="assets/css/styles.css?v=43">
-  <script src="assets/vendor/leaflet/leaflet.js" defer></script>
-  <script src="assets/vendor/maplibre/maplibre-gl.js" defer></script>
-  <script src="assets/vendor/maplibre/leaflet-maplibre-gl.js" defer></script>
+  <link rel="stylesheet" href="assets/css/styles.css?v=44">
+  <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBudo0jqv2AJZjXDlO3u7BxMAoC1puKlAg&v=weekly&language=en&region=PH" defer></script>
   <script src="assets/js/firebase-config.js" defer></script>
   <script src="assets/js/backend.js?v=43" defer></script>
-  <script src="assets/js/app.js?v=43" defer></script>
-  <script src="assets/js/tracking.js?v=43" defer></script>
+  <script src="assets/js/app.js?v=44" defer></script>
+  <script src="assets/js/tracking.js?v=44" defer></script>
   <script src="assets/js/pwa.js" defer></script>
 </head>
 <body data-role="guest">
@@ -260,7 +258,7 @@
   </svg>
 
   <main class="app-shell">
-    <div id="map" class="map" role="application" aria-label="Interactive map. Drag to pan, pinch or scroll to zoom, twist or right-drag to rotate, and select markers for details."></div>
+    <div id="map" class="map" role="application" aria-label="Interactive map. Drag to pan, pinch or scroll to zoom, and select markers for details."></div>
 
     <div id="map-loading" class="map-loading" role="status">
       <span class="spinner" aria-hidden="true"></span>
@@ -470,7 +468,7 @@
           </span>
           <div>
             <h2 id="directions-title">Directions</h2>
-            <p>Driving route · OpenStreetMap</p>
+            <p>Driving route · Google Maps</p>
           </div>
         </div>
         <button type="button" id="directions-close" class="icon-button" aria-label="Close directions" title="Close directions">

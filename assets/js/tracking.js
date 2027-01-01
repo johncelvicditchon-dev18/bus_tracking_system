@@ -12,8 +12,8 @@
 
   const Backend = window.WaypointBackend;
   const bridge = window.WaypointMapBridge;
-  const L = window.L;
-  if (!Backend || !bridge || !L) return;
+  const geo = bridge && bridge.geo;
+  if (!Backend || !bridge || !geo) return;
 
   const map = bridge.map;
   const layers = bridge.layers;
@@ -310,7 +310,7 @@
   }
 
   function busLatLng(bus) {
-    return L.latLng(Number(bus.lat), Number(bus.lng));
+    return geo.latLng(Number(bus.lat), Number(bus.lng));
   }
 
   function busPoint(bus) {
@@ -327,7 +327,7 @@
   // Straight-line distance (meters) from the passenger's live location to a bus.
   function passengerBusDistance(bus) {
     if (!state.passengerLocation || !busHasPosition(bus)) return null;
-    const passenger = L.latLng(state.passengerLocation.lat, state.passengerLocation.lng);
+    const passenger = geo.latLng(state.passengerLocation.lat, state.passengerLocation.lng);
     const meters = passenger.distanceTo(busLatLng(bus));
     return Number.isFinite(meters) && meters >= 0 ? meters : null;
   }
@@ -364,8 +364,8 @@
       className: 'waypoint-popup',
       maxWidth: 300,
       minWidth: 242,
-      autoPanPaddingTopLeft: L.point(18, 92),
-      autoPanPaddingBottomRight: L.point(18, 62),
+      autoPanPaddingTopLeft: geo.point(18, 92),
+      autoPanPaddingBottomRight: geo.point(18, 62),
       closeButton: true,
       closeOnEscapeKey: true
     };
@@ -674,7 +674,7 @@
     const plate = escapeHtml(bus.plateNumber || 'Bus');
     const pinShape =
       'M32 80.5C29.6 77.2 10 53.7 10 31.8 10 18.9 19.8 9 32 9s22 9.9 22 22.8c0 21.9-19.6 45.4-22 48.7Z';
-    return L.divIcon({
+    return geo.divIcon({
       className: 'waypoint-div-icon bus-div-icon',
       html:
         '<div class="bus-marker">' +
@@ -818,7 +818,7 @@
 
       if (!entry) {
         const popup = createBusPopup(bus);
-        const marker = L.marker(latlng, {
+        const marker = geo.marker(latlng, {
           icon: createBusIcon(bus),
           title: `Live bus ${bus.plateNumber || ''}`.trim(),
           alt: `Live bus ${bus.plateNumber || ''}`.trim(),
@@ -826,7 +826,7 @@
           keyboard: true,
           riseOnHover: true
         });
-        marker.bindPopup(L.popup(popupOptions()).setContent(popup.card));
+        marker.bindPopup(geo.popup(popupOptions()).setContent(popup.card));
         marker.addTo(layers.buses);
         const headingTracker = createHeadingTracker();
         const direction = updateBusTracker(headingTracker, bus);
@@ -903,12 +903,12 @@
     if (document.body.classList.contains('directions-open')) bridge.closeDirections();
 
     const latlng = busLatLng(bus);
-    const bounds = L.latLngBounds(latlng, latlng);
+    const bounds = geo.latLngBounds(latlng, latlng);
     const panel = document.body.classList.contains('directions-open') ? $('#directions-panel') : (state.panelOpen ? els.panel : null);
     const paddingTopLeft = panel && !isMobile
-      ? L.point(Math.ceil(panel.getBoundingClientRect().right + 34), 96)
-      : L.point(30, isMobile ? 96 : 96);
-    const paddingBottomRight = isMobile ? L.point(30, 70) : L.point(84, 74);
+      ? geo.point(Math.ceil(panel.getBoundingClientRect().right + 34), 96)
+      : geo.point(30, isMobile ? 96 : 96);
+    const paddingBottomRight = isMobile ? geo.point(30, 70) : geo.point(84, 74);
 
     map.flyToBounds(bounds, {
       paddingTopLeft,
@@ -1391,7 +1391,7 @@
   function createDriverOffTravelIcon() {
     const pinShape =
       'M32 80.5C29.6 77.2 10 53.7 10 31.8 10 18.9 19.8 9 32 9s22 9.9 22 22.8c0 21.9-19.6 45.4-22 48.7Z';
-    return L.divIcon({
+    return geo.divIcon({
       className: 'waypoint-div-icon bus-div-icon driver-off-div-icon',
       html:
         '<div class="bus-marker driver-off-marker">' +
@@ -1496,7 +1496,7 @@
     const latlng = [state.driverLocation.lat, state.driverLocation.lng];
     if (!state.driverOffMarker) {
       const popup = createDriverOffTravelPopup();
-      const marker = L.marker(latlng, {
+      const marker = geo.marker(latlng, {
         icon: createDriverOffTravelIcon(),
         title: 'Your location — OFF TRAVEL',
         alt: 'Your location — OFF TRAVEL',
@@ -1504,7 +1504,7 @@
         keyboard: true,
         riseOnHover: true
       });
-      marker.bindPopup(L.popup(popupOptions()).setContent(popup.card));
+      marker.bindPopup(geo.popup(popupOptions()).setContent(popup.card));
       marker.addTo(layers.driver || map);
       const markerEl = marker.getElement();
       if (markerEl) markerEl.setAttribute('aria-label', 'Your location — OFF TRAVEL');

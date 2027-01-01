@@ -137,48 +137,31 @@ a {
   z-index: 1;
 }
 
-.map .leaflet-tile-pane {
-  filter: saturate(0.88) contrast(0.97);
+.map .gm-style {
+  font-family: var(--font);
 }
 
-.leaflet-container.waypoint-map,
-.map.leaflet-container {
-  background: #e7ecf1;
+.map.is-dropping-pin,
+.map.is-dropping-pin *,
+.map.is-picking-point,
+.map.is-picking-point * {
+  cursor: crosshair !important;
 }
 
-.leaflet-container.leaflet-dragging,
-.leaflet-container.leaflet-dragging .leaflet-grab {
-  cursor: grabbing;
+/* Custom overlays (markers, popups, labels) rendered in Google Maps panes. */
+.waypoint-marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  cursor: pointer;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.map.leaflet-container.is-dropping-pin,
-.map.leaflet-container.is-picking-point,
-.map.leaflet-container.is-dropping-pin .leaflet-interactive,
-.map.leaflet-container.is-picking-point .leaflet-interactive {
-  cursor: crosshair;
-}
-
-/* Attribution control is intentionally disabled in assets/js/app.js. */
-.leaflet-container .leaflet-control-attribution {
-  display: none !important;
-}
-
-.leaflet-container .leaflet-control-attribution a {
-  color: #295fce;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.leaflet-container .leaflet-control-attribution a:hover {
-  text-decoration: underline;
-}
-
-.leaflet-bottom.leaflet-left {
-  transition: left 0.26s cubic-bezier(0.2, 0.8, 0.2, 1), bottom 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.leaflet-bottom.leaflet-right {
-  transition: bottom 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+.waypoint-marker:focus-visible .map-pin-marker,
+.waypoint-marker:focus-visible .route-badge-marker {
+  outline: 3px solid rgba(37, 99, 235, 0.45);
+  outline-offset: 3px;
 }
 
 /* --------------------------------------------------------------------------
@@ -252,8 +235,7 @@ body[data-role="guest"] .map-hint,
 body[data-role="guest"] .directions-panel,
 body[data-role="guest"] .tracking-panel,
 body[data-role="guest"] .map-loading,
-body[data-role="guest"] .toast,
-body[data-role="guest"] .leaflet-control-container {
+body[data-role="guest"] .toast {
   display: none !important;
 }
 
@@ -851,13 +833,7 @@ body[data-role="guest"] .leaflet-control-container {
   }
 }
 
-@media (min-width: 761px) {
-  body.directions-open .leaflet-bottom.leaflet-left {
-    left: calc(var(--panel-width) + 24px);
-  }
-}
-
-/* Leaflet custom marker wrappers */
+/* Custom marker wrappers */
 .waypoint-div-icon {
   background: transparent;
   border: 0;
@@ -881,7 +857,7 @@ body[data-role="guest"] .leaflet-control-container {
   height: 100%;
 }
 
-.leaflet-marker-icon:hover .map-pin-marker {
+.waypoint-marker:hover .map-pin-marker {
   transform: scale(1.06);
 }
 
@@ -941,10 +917,10 @@ body[data-role="guest"] .leaflet-control-container {
   will-change: transform;
 }
 
-.leaflet-marker-icon:hover .user-location-pin-group,
-.leaflet-marker-icon:focus-visible .user-location-pin-group,
-.leaflet-marker-icon:hover .bus-marker-pin-group,
-.leaflet-marker-icon:focus-visible .bus-marker-pin-group {
+.waypoint-marker:hover .user-location-pin-group,
+.waypoint-marker:focus-visible .user-location-pin-group,
+.waypoint-marker:hover .bus-marker-pin-group,
+.waypoint-marker:focus-visible .bus-marker-pin-group {
   transform: translateY(-2px) scale(1.035);
 }
 
@@ -962,10 +938,10 @@ body[data-role="guest"] .leaflet-control-container {
   transition: filter 0.2s ease;
 }
 
-.leaflet-marker-icon:hover .user-location-pin,
-.leaflet-marker-icon:focus-visible .user-location-pin,
-.leaflet-marker-icon:hover .bus-marker-pin,
-.leaflet-marker-icon:focus-visible .bus-marker-pin {
+.waypoint-marker:hover .user-location-pin,
+.waypoint-marker:focus-visible .user-location-pin,
+.waypoint-marker:hover .bus-marker-pin,
+.waypoint-marker:focus-visible .bus-marker-pin {
   filter: drop-shadow(0 13px 14px rgba(15, 23, 42, 0.38)) drop-shadow(0 3px 4px rgba(15, 23, 42, 0.24));
 }
 
@@ -1106,7 +1082,16 @@ body[data-role="guest"] .leaflet-control-container {
 }
 
 /* Permanent "YOU ARE HERE" label (separate from the click popup) */
-.leaflet-tooltip.user-location-tooltip {
+.waypoint-tooltip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 4px);
+  z-index: 6;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.waypoint-tooltip.user-location-tooltip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1136,13 +1121,19 @@ body[data-role="guest"] .leaflet-control-container {
   animation: liveBlink 1.8s ease-in-out infinite;
 }
 
-.leaflet-tooltip-top.user-location-tooltip::before {
+.waypoint-tooltip--top.user-location-tooltip::before {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 6px solid transparent;
   border-top-color: rgba(255, 255, 255, 0.98);
   filter: drop-shadow(0 2px 1px rgba(15, 23, 42, 0.14));
 }
 
 /* While a map popup is open, its card replaces the floating label. */
-body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
+body:has(.waypoint-popup-shell.waypoint-popup) .waypoint-tooltip.user-location-tooltip {
   opacity: 0 !important;
 }
 
@@ -1550,10 +1541,6 @@ body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
   transition: opacity 0.16s ease;
 }
 
-.is-raster-fallback .basemap-switch {
-  display: none;
-}
-
 .basemap-btn {
   display: inline-flex;
   align-items: center;
@@ -1646,58 +1633,13 @@ body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
   color: #ffffff;
 }
 
-/* While the camera module owns the view the map always shows the grab
-   cursor; grabbing while a pan/rotate gesture is in flight. */
-#map.map-camera-active {
-  cursor: grab;
-}
-
-#map.map-camera-active.map-panning,
-#map.map-camera-active.map-rotating {
-  cursor: grabbing;
-}
-
-#map.map-rotating {
-  cursor: grabbing;
-}
-
-/* While the GL camera is rotated/tilted, the camera module owns every
-   overlay transform — Leaflet's zoom/pan transitions must not fight it.
-   Markers/popups/tooltips are screen-upright billboards: the camera sync only
-   ever translates them to their projected anchor, never rotates or skews them,
-   and the CSS `rotate` property is explicitly cleared as a safeguard against
-   any other rule spinning a pin with the basemap. */
-.map-camera-active .leaflet-marker-icon,
-.map-camera-active .leaflet-popup,
-.map-camera-active .leaflet-tooltip {
-  rotate: none !important;
-  transition: none !important;
-}
-
-/* Vector overlays (routes, circles) are re-drawn in the shadow pane to match
-   the GL projection while rotated; hide Leaflet's flat SVG render. */
-.map-camera-active .leaflet-overlay-pane {
-  visibility: hidden;
-}
-
-.map-vector-shadow {
-  position: absolute;
-  left: 0;
-  top: 0;
-  overflow: visible;
-  pointer-events: none;
-}
-
-/* The map owns every touch gesture (pan, pinch, twist) on all devices. */
 #map {
   touch-action: none;
 }
 
-/* Rotation/tilt needs the GL camera — hide the controls on the raster
-   fallback map. */
-.is-raster-fallback #compass-btn,
-.is-raster-fallback #tilt-btn {
-  display: none;
+.map-btn.is-unavailable {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .map-btn .icon {
@@ -2651,14 +2593,24 @@ body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
 }
 
 /* --------------------------------------------------------------------------
-   Leaflet popups (place details, pins, current location)
+   Map popups (place details, pins, current location, live buses)
    -------------------------------------------------------------------------- */
 
-.leaflet-popup.waypoint-popup {
-  margin-bottom: 18px;
+.waypoint-popup-shell {
+  position: absolute;
+  z-index: 1200;
+  width: max-content;
+  max-width: min(300px, calc(100vw - 24px));
+  transform: translate(-50%, calc(-100% - 10px));
+  pointer-events: auto;
 }
 
-.waypoint-popup .leaflet-popup-content-wrapper {
+.waypoint-popup-shell.waypoint-popup {
+  margin-bottom: 0;
+}
+
+.waypoint-popup .waypoint-popup-wrapper {
+  position: relative;
   padding: 0;
   border-radius: 18px;
   border: 1px solid rgba(15, 23, 42, 0.07);
@@ -2668,7 +2620,7 @@ body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
   backdrop-filter: blur(14px);
 }
 
-.waypoint-popup .leaflet-popup-content {
+.waypoint-popup .waypoint-popup-content {
   margin: 15px 15px 14px;
   width: auto !important;
   min-width: 242px;
@@ -2676,26 +2628,34 @@ body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
   font-family: var(--font);
 }
 
-.waypoint-popup .leaflet-popup-tip-container {
-  margin-top: -1px;
-}
-
-.waypoint-popup .leaflet-popup-tip {
+.waypoint-popup .waypoint-popup-tip {
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
   background: #ffffff;
+  transform: rotate(45deg);
   box-shadow: 0 3px 10px rgba(15, 23, 42, 0.14);
 }
 
-.waypoint-popup a.leaflet-popup-close-button {
+.waypoint-popup .waypoint-popup-close {
+  position: absolute;
   top: 9px;
   right: 9px;
+  z-index: 2;
   width: 28px;
   height: 28px;
   padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  border: 0;
   border-radius: 9px;
+  background: transparent;
   color: #7a8798;
+  cursor: pointer;
   font-family: var(--font);
   font-size: 20px;
   font-weight: 500;
@@ -2703,7 +2663,7 @@ body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
   transition: background 0.15s ease, color 0.15s ease;
 }
 
-.waypoint-popup a.leaflet-popup-close-button:hover {
+.waypoint-popup .waypoint-popup-close:hover {
   background: #f1f5f9;
   color: var(--ink);
 }
@@ -3047,16 +3007,6 @@ body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
     to { opacity: 1; transform: translateY(0); }
   }
 
-  .leaflet-bottom.leaflet-right,
-  .leaflet-bottom.leaflet-left {
-    bottom: var(--mobile-panel-offset, 0px);
-  }
-
-  .leaflet-container .leaflet-control-attribution {
-    margin: 0 6px 6px 0;
-    font-size: 10px;
-  }
-
   .directions-panel {
     top: auto;
     left: max(8px, env(safe-area-inset-left));
@@ -3120,7 +3070,7 @@ body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
     max-height: 200px;
   }
 
-  .waypoint-popup .leaflet-popup-content {
+  .waypoint-popup .waypoint-popup-content {
     min-width: 226px;
   }
 }
@@ -3264,10 +3214,10 @@ body:has(.leaflet-popup.waypoint-popup) .leaflet-tooltip.user-location-tooltip {
     display: none;
   }
 
-  .leaflet-marker-icon:hover .user-location-pin-group,
-  .leaflet-marker-icon:focus-visible .user-location-pin-group,
-  .leaflet-marker-icon:hover .bus-marker-pin-group,
-  .leaflet-marker-icon:focus-visible .bus-marker-pin-group {
+  .waypoint-marker:hover .user-location-pin-group,
+  .waypoint-marker:focus-visible .user-location-pin-group,
+  .waypoint-marker:hover .bus-marker-pin-group,
+  .waypoint-marker:focus-visible .bus-marker-pin-group {
     transform: none;
   }
 }
@@ -3434,7 +3384,7 @@ body[data-role="driver"] .role-dot {
 }
 
 /* --------------------------------------------------------------------------
-   Live bus markers (Leaflet divIcon)
+   Live bus markers (custom Google Maps overlay icons)
    The teardrop pin, anchor, pulses and hover motion are shared with the
    passenger marker above; each live bus adds the plate pill and 3D bus icon.
    -------------------------------------------------------------------------- */
@@ -3659,10 +3609,6 @@ body[data-role="driver"] .role-dot {
     margin-inline: auto;
     transform: none;
     animation-name: toastInCentered;
-  }
-
-  body.tracking-open .leaflet-bottom.leaflet-left {
-    left: calc(var(--panel-width) + 24px);
   }
 }
 

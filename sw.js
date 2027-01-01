@@ -7,7 +7,7 @@
 'use strict';
 
 const CACHE_PREFIX = 'waypoint-pwa-';
-const CACHE_VERSION = 'v43';
+const CACHE_VERSION = 'v44';
 const STATIC_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}-static`;
 const PAGE_CACHE = `${CACHE_PREFIX}${CACHE_VERSION}-pages`;
 const OFFLINE_URL = new URL('./pages/offline.html', self.registration.scope).href;
@@ -20,7 +20,7 @@ const PRECACHE_URLS = [
   './pages/admin.html',
   './pages/offline.html',
   './manifest.webmanifest',
-  './assets/css/styles.css?v=43',
+  './assets/css/styles.css?v=44',
   './assets/css/auth.css?v=43',
   './assets/css/admin.css?v=43',
   './assets/images/landing_page_bg.png',
@@ -28,19 +28,9 @@ const PRECACHE_URLS = [
   './assets/js/backend.js?v=43',
   './assets/js/auth.js?v=43',
   './assets/js/admin.js?v=43',
-  './assets/js/app.js?v=43',
-  './assets/js/tracking.js?v=43',
+  './assets/js/app.js?v=44',
+  './assets/js/tracking.js?v=44',
   './assets/js/pwa.js',
-  './assets/vendor/leaflet/leaflet.css',
-  './assets/vendor/leaflet/leaflet.js',
-  './assets/vendor/leaflet/images/layers.png',
-  './assets/vendor/leaflet/images/layers-2x.png',
-  './assets/vendor/leaflet/images/marker-icon.png',
-  './assets/vendor/leaflet/images/marker-icon-2x.png',
-  './assets/vendor/leaflet/images/marker-shadow.png',
-  './assets/vendor/maplibre/maplibre-gl.css',
-  './assets/vendor/maplibre/maplibre-gl.js',
-  './assets/vendor/maplibre/leaflet-maplibre-gl.js',
   './favicon.ico',
   './assets/icons/favicon-16x16.png',
   './assets/icons/favicon-32x32.png',
