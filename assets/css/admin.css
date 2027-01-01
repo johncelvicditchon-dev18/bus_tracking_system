@@ -1934,26 +1934,28 @@ button.admin-account-avatar:focus-visible {
 
 .drivers-table-wrap {
   overflow-x: auto;
-  border: 1px solid #e3eaf4;
-  border-radius: 14px;
+  border: 1px solid #dfe7f2;
+  border-radius: 16px;
   background: #ffffff;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04);
   -webkit-overflow-scrolling: touch;
 }
 
 .drivers-table {
   width: 100%;
-  min-width: 660px;
+  min-width: 980px;
   border-collapse: collapse;
+  table-layout: fixed;
 }
 
 .drivers-table th {
-  padding: 10px 14px;
-  background: #f6f9fd;
-  border-bottom: 1px solid #e3eaf4;
-  color: #718096;
-  font-size: 9.5px;
+  padding: 14px 20px;
+  background: linear-gradient(180deg, #f8fbff 0%, #f2f6fc 100%);
+  border-bottom: 1px solid #dfe7f2;
+  color: #64748b;
+  font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.07em;
   line-height: 1.4;
   text-align: left;
   text-transform: uppercase;
@@ -1965,6 +1967,63 @@ button.admin-account-avatar:focus-visible {
   text-align: right;
 }
 
+/* Column proportions — the table fills the full card width on every tab. */
+.admin-card--drivers .drivers-table th:nth-child(1),
+.admin-card--drivers .drivers-table td:nth-child(1) {
+  width: 14%;
+}
+
+.admin-card--drivers .drivers-table th:nth-child(2),
+.admin-card--drivers .drivers-table td:nth-child(2) {
+  width: 20%;
+}
+
+.admin-card--drivers .drivers-table th:nth-child(3),
+.admin-card--drivers .drivers-table td:nth-child(3) {
+  width: 24%;
+}
+
+.admin-card--drivers .drivers-table th:nth-child(4),
+.admin-card--drivers .drivers-table td:nth-child(4) {
+  width: 13%;
+}
+
+.admin-card--drivers .drivers-table th:nth-child(5),
+.admin-card--drivers .drivers-table td:nth-child(5) {
+  width: 29%;
+}
+
+.account-members-table th:nth-child(1),
+.account-members-table td:nth-child(1) {
+  width: 19%;
+}
+
+.account-members-table th:nth-child(2),
+.account-members-table td:nth-child(2) {
+  width: 23%;
+}
+
+.account-members-table th:nth-child(3),
+.account-members-table td:nth-child(3) {
+  width: 10%;
+}
+
+.account-members-table th:nth-child(4),
+.account-members-table td:nth-child(4) {
+  width: 14%;
+}
+
+.account-members-table th:nth-child(5),
+.account-members-table td:nth-child(5) {
+  width: 34%;
+}
+
+.drivers-table th:last-child,
+.drivers-table td:last-child {
+  padding-right: 16px;
+  padding-left: 16px;
+}
+
 .drivers-list {
   display: table-row-group;
 }
@@ -1974,13 +2033,17 @@ button.admin-account-avatar:focus-visible {
   transition: background 0.15s ease;
 }
 
+.driver-request:nth-child(even) {
+  background: #fbfcfe;
+}
+
 .driver-request:hover {
-  background: #fbfdff;
+  background: #f4f8ff;
 }
 
 .driver-request td {
-  padding: 11px 14px;
-  border-bottom: 1px solid #eef2f7;
+  padding: 15px 20px;
+  border-bottom: 1px solid #edf1f7;
   vertical-align: middle;
 }
 
@@ -2011,12 +2074,12 @@ button.admin-account-avatar:focus-visible {
 .driver-plate {
   display: inline-flex;
   align-items: center;
-  padding: 3px 8px;
-  border-radius: 7px;
+  padding: 5px 11px;
+  border-radius: 9px;
   background: #f1f5f9;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #dfe7f0;
   color: #1e293b;
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 800;
   letter-spacing: 0.03em;
   line-height: 1.4;
@@ -2030,25 +2093,25 @@ button.admin-account-avatar:focus-visible {
 
 .driver-row-name {
   display: block;
-  max-width: 220px;
+  max-width: 100%;
   overflow: hidden;
   color: #1c2a40;
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 800;
   letter-spacing: -0.01em;
-  line-height: 1.4;
+  line-height: 1.45;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .driver-row-email {
   display: block;
-  max-width: 230px;
+  max-width: 100%;
   overflow: hidden;
   color: #64748b;
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 500;
-  line-height: 1.4;
+  line-height: 1.45;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2058,13 +2121,13 @@ button.admin-account-avatar:focus-visible {
 .admin-travel-status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 9px;
+  gap: 7px;
+  padding: 5px 12px;
   border-radius: 999px;
   border: 1px solid #e2e8f0;
   background: #f1f5f9;
   color: #64748b;
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -2097,18 +2160,18 @@ button.admin-account-avatar:focus-visible {
   flex-wrap: nowrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 8px;
 }
 
 .admin-review-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 30px;
-  padding: 0 9px;
-  border-radius: 8px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
   font-family: inherit;
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.03em;
   line-height: 1;
@@ -2535,18 +2598,18 @@ button.admin-account-avatar:focus-visible {
 }
 
 .account-members-table {
-  min-width: 640px;
+  min-width: 980px;
 }
 
 .admin-member-status {
   display: inline-flex;
   align-items: center;
-  padding: 3px 9px;
+  padding: 5px 12px;
   border-radius: 999px;
   border: 1px solid #e2e8f0;
   background: #f1f5f9;
   color: #64748b;
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -2614,9 +2677,9 @@ button.admin-account-avatar:focus-visible {
 .admin-agency-count {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
-  padding: 14px 16px;
+  padding: 18px 22px;
   border-radius: 14px;
   background: #f8fafd;
   border: 1px solid #e3eaf4;
@@ -2661,7 +2724,7 @@ button.admin-account-avatar:focus-visible {
 
 .admin-agency-count-copy strong {
   color: #16233a;
-  font-size: 19px;
+  font-size: 22px;
   font-weight: 800;
   letter-spacing: -0.02em;
   line-height: 1.2;
@@ -2676,8 +2739,8 @@ button.admin-account-avatar:focus-visible {
 }
 
 .admin-main {
-  max-width: 1120px;
-  padding: clamp(18px, 2.4vw, 28px) clamp(16px, 2.6vw, 28px) max(40px, env(safe-area-inset-bottom));
+  max-width: none;
+  padding: clamp(20px, 2.4vw, 32px) clamp(18px, 2.8vw, 36px) max(44px, env(safe-area-inset-bottom));
 }
 
 .admin-dashboard {
