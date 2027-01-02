@@ -2477,9 +2477,9 @@
         '</span>' +
         '<span class="user-location-anchor" aria-hidden="true"></span>' +
         '</div>',
-      iconSize: [64, 88],
-      iconAnchor: [32, 82],
-      popupAnchor: [0, -82]
+      iconSize: [44, 60],
+      iconAnchor: [22, 56],
+      popupAnchor: [0, -56]
     });
   }
 
@@ -3188,7 +3188,7 @@
         {
           permanent: true,
           direction: 'top',
-          offset: [0, -80],
+          offset: [0, -56],
           className: 'user-location-tooltip',
           opacity: 1
         }

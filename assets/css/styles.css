@@ -897,8 +897,8 @@ body[data-role="guest"] .toast {
 .user-location-marker,
 .bus-marker {
   position: relative;
-  width: 64px;
-  height: 88px;
+  width: 44px;
+  height: 60px;
   pointer-events: none;
   -webkit-user-select: none;
   user-select: none;
@@ -912,7 +912,7 @@ body[data-role="guest"] .toast {
   inset: 0;
   z-index: 2;
   display: block;
-  transform-origin: 50% 93.18%;
+  transform-origin: 50% 93.33%;
   transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
   will-change: transform;
 }
@@ -921,7 +921,7 @@ body[data-role="guest"] .toast {
 .waypoint-marker:focus-visible .user-location-pin-group,
 .waypoint-marker:hover .bus-marker-pin-group,
 .waypoint-marker:focus-visible .bus-marker-pin-group {
-  transform: translateY(-2px) scale(1.035);
+  transform: translateY(-1.5px) scale(1.04);
 }
 
 .user-location-pin-group .user-location-pin,
@@ -931,10 +931,10 @@ body[data-role="guest"] .toast {
   left: 0;
   z-index: 0;
   display: block;
-  width: 64px;
-  height: 84px;
+  width: 44px;
+  height: 58px;
   overflow: visible;
-  filter: drop-shadow(0 9px 10px rgba(15, 23, 42, 0.34)) drop-shadow(0 2px 3px rgba(15, 23, 42, 0.24));
+  filter: drop-shadow(0 6px 8px rgba(15, 23, 42, 0.34)) drop-shadow(0 2px 2px rgba(15, 23, 42, 0.24));
   transition: filter 0.2s ease;
 }
 
@@ -942,13 +942,13 @@ body[data-role="guest"] .toast {
 .waypoint-marker:focus-visible .user-location-pin,
 .waypoint-marker:hover .bus-marker-pin,
 .waypoint-marker:focus-visible .bus-marker-pin {
-  filter: drop-shadow(0 13px 14px rgba(15, 23, 42, 0.38)) drop-shadow(0 3px 4px rgba(15, 23, 42, 0.24));
+  filter: drop-shadow(0 9px 11px rgba(15, 23, 42, 0.38)) drop-shadow(0 2px 3px rgba(15, 23, 42, 0.24));
 }
 
 .user-location-pin-group .user-location-person,
 .bus-marker-pin-group .bus-marker-bus {
   position: absolute;
-  top: 31.8px;
+  top: 22px;
   left: 50%;
   z-index: 1;
   display: block;
@@ -959,13 +959,13 @@ body[data-role="guest"] .toast {
 
 .user-location-person {
   width: auto;
-  height: 27px;
+  height: 18.5px;
 }
 
 /* The isometric 3D bus sits inside the same white disc as the passenger icon */
 .bus-marker-bus {
-  width: 32px;
-  height: 24px;
+  width: 22px;
+  height: 16.5px;
   overflow: visible;
 }
 
@@ -976,7 +976,7 @@ body[data-role="guest"] .toast {
 .marker-heading {
   position: absolute;
   left: 50%;
-  top: 31.8px;
+  top: 22px;
   z-index: 2;
   width: 0;
   height: 0;
@@ -987,10 +987,10 @@ body[data-role="guest"] .toast {
 
 .marker-heading-arrow {
   position: absolute;
-  left: -6px;
-  top: -22px;
-  width: 12px;
-  height: 12px;
+  left: -4px;
+  top: -15px;
+  width: 8px;
+  height: 8px;
   display: block;
   overflow: visible;
   transform: scale(0.55);
@@ -1030,31 +1030,31 @@ body[data-role="guest"] .toast {
 .user-location-anchor,
 .bus-marker-anchor {
   position: absolute;
-  top: 82px;
+  top: 56px;
   left: 50%;
   z-index: 4;
-  width: 11px;
-  height: 11px;
-  margin: -5.5px 0 0 -5.5px;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
   border-radius: 50%;
   background: linear-gradient(145deg, #60a5fa 0%, #1d4ed8 100%);
-  border: 2px solid #ffffff;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.4), 0 0 0 1px rgba(37, 99, 235, 0.18);
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 1.5px 4px rgba(15, 23, 42, 0.4), 0 0 0 1px rgba(37, 99, 235, 0.18);
 }
 
 .user-location-pulse,
 .bus-marker-pulse {
   position: absolute;
-  top: 82px;
+  top: 56px;
   left: 50%;
   z-index: 1;
-  width: 16px;
-  height: 16px;
-  margin: -8px 0 0 -8px;
+  width: 11px;
+  height: 11px;
+  margin: -5.5px 0 0 -5.5px;
   border-radius: 50%;
   background: rgba(59, 130, 246, 0.07);
   border: 1.5px solid rgba(125, 180, 255, 0.95);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 0 14px rgba(59, 130, 246, 0.28);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 0 10px rgba(59, 130, 246, 0.28);
   pointer-events: none;
   animation: userLocationPulse 2.8s cubic-bezier(0.2, 0.65, 0.3, 1) infinite;
 }

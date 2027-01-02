@@ -701,9 +701,9 @@
         '</span>' +
         '<span class="bus-marker-anchor" aria-hidden="true"></span>' +
         '</div>',
-      iconSize: [64, 88],
-      iconAnchor: [32, 82],
-      popupAnchor: [0, -114]
+      iconSize: [44, 60],
+      iconAnchor: [22, 56],
+      popupAnchor: [0, -88]
     });
   }
 
@@ -1415,9 +1415,9 @@
         '</span>' +
         '<span class="bus-marker-anchor driver-off-marker-anchor" aria-hidden="true"></span>' +
         '</div>',
-      iconSize: [64, 88],
-      iconAnchor: [32, 82],
-      popupAnchor: [0, -114]
+      iconSize: [44, 60],
+      iconAnchor: [22, 56],
+      popupAnchor: [0, -88]
     });
   }
 
